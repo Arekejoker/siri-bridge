@@ -1,0 +1,71 @@
+# SiriBridge · Stash
+
+给国行 iPhone 的千问扩展加一个模型选择器。可以用 DeepSeek 做日常问答、Claude 写稿、Gemini 看图，也可以只填一个 OpenAI Key。
+
+[下载安装包](dist/SiriBridge.stoverride) · [真机验收清单](docs/DEVICE_CHECK.md) · [数据与隐私](SECURITY.md) · [MIT 许可证](LICENSE)
+
+**0.1.0-beta.1** 面向已经能在 Siri 里使用千问的个人设备。项目独立开发，未获 Apple 或模型服务商背书。插件在本机处理匹配的千问扩展请求，系统界面仍会显示「千问」。它不会修改 iOS，也不接管闹钟、电话等 Siri 系统功能。
+
+当前版本已做离线模拟测试。四家 API 的实际可用性、不同 iOS 版本上的识图、写作和图片显示仍需真机验证。系统更新可能改变扩展行为。
+
+## 第一次使用
+
+1. 先在未启用插件时确认「让千问讲个故事」能得到正常回复。没有千问扩展的设备无法通过此插件开通。
+2. 使用 Stash 5.0 或更高版本。停用其他处理同一扩展的覆写，包括 Siri Lite 和 Siri Full。先读[隐私说明](SECURITY.md)，确认理解 Stash 在本机解密相关流量的影响。仅使用自己设备生成的 CA。
+3. 下载上方安装包，用 Stash 打开。也可以在文件页复制 **Raw** 地址，在 Stash 的「覆写」里从 URL 添加。脚本已经内嵌，无需再导入 JS。
+4. 启用覆写，确认 Stash 已连接，覆写、脚本和 MitM 已开启。先不填密钥，对 Siri 说 **「让千问测试插件」**。应看到 SiriBridge 版本号和四位校验码。这个步骤不调用模型 API。
+5. 打开「覆写 → SiriBridge → 参数」，选对话服务商，只填对应的 API Key，点「保存并应用」。其他开关先保持默认。说 **「让千问测试模型」**，再问一个普通问题，例如「让千问用一句话解释潮汐」。
+
+测试模型会发起一次简短的 API 请求，可能计费。插件读取服务商返回的模型标识并生成提示语。即使听见「我是 GPT 6.3 Astra」，也只能说明该次测试收到了对应标识。普通对话请结合「让千问查看插件状态」和服务商用量核验。
+
+## 按任务选模型
+
+| 任务 | 怎么配置 | 发送什么 |
+| --- | --- | --- |
+| 文字问答 | 默认开启，选择对话服务商 | 当前问题和自定义提示词 |
+| 写作工具 · 创作 | 开启写作，可单选写作服务商 | 创作要求和随请求附带的文本 |
+| 识图、视觉智能 | 单独开启识图 | 本轮随请求传入的图片和文字 |
+| PDF 摘要 | 单独开启 PDF，实验功能 | 内嵌 PDF 和文字。DeepSeek 路径不接受 PDF |
+| 画图 | 单独开启 OpenAI 绘图，另计费 | 明确的绘图指令，如「让千问画一张海边灯塔」 |
+| 连续追问 | 单独开启记忆 | 同一会话、入口、服务商和模型最近四轮中的文字 |
+
+**带附件时以「图片与 PDF 服务商」为准**，包括写作附图。默认跟随对话服务商。文字和附件一起发送。涉及多种附件时，相关开关都要开启。插件不自动换服务商或重试。关闭功能或遇到无法识别的请求时，系统可能继续交给原扩展处理。
+
+每家服务商的模型 ID 都可以修改。预设仅供尝试，需有对应 API 权限和额度。请核对[OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra)、[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/)、[Claude](https://platform.claude.com/docs/en/api/messages/create)、[Gemini](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash) 的接口与模型支持情况。[OpenAI 绘图](https://developers.openai.com/api/docs/guides/image-generation/)单独配置。插件不读取聊天应用的订阅或登录状态。
+
+## 常用口令
+
+以下口令前加「让千问」。插件命中后在本机回应，无需 API Key。
+
+| 口令 | 用途 |
+| --- | --- |
+| 查看插件帮助 | 忘了口令时先问这一句 |
+| 测试插件 | 查看版本、对话服务商和校验码，日志中应有相同校验码 |
+| 查看插件功能 | 核对开关和分工 |
+| 查看插件状态 | 查看最近一次处理结果、用时和接口回报的模型 |
+| 查看今日用量 | 按服务商汇总本机收到的调用结果 |
+| 测试图片、查看图片状态 | 用内置三色图检查显示，未调用生图接口 |
+| 查看上次绘图 | 绘图开启时重看缓存，不重新生成 |
+| 清除插件记录 | 清除本插件的记忆、状态、用量和缓存图，保留参数和 Key |
+
+### 用量怎么算
+
+按设备本地日期统计。能解析的成功 HTTP 响应和截断回复均可能计入，缺失用量会单独标注。超时、网络失败、并发写入或存储失败可能造成遗漏。以服务商账单为准。
+
+可选单价按**请求的模型 ID**匹配，格式为 `模型ID=每百万输入美元/每百万输出美元`，多组用逗号分隔。假设填入 `example-model=2/4`，输入 100、输出 50 个 token，估算为 0.0004 美元。示例价格仅演示计算。绘图不估价，缓存折扣、分档与特殊计价未纳入。
+
+## 开发与来源
+
+使用 Python 3.10+、PyYAML 和 Node.js 22+。测试在隔离环境中执行安装包内的脚本，无需密钥。
+
+```sh
+python3 -m pip install -r requirements-dev.txt
+python3 build.py
+python3 build.py --check
+python3 verify_release.py
+node --test test.mjs
+```
+
+编辑 `src/` 后重新构建，提交时同时更新 `dist/`。安装包完全内嵌，运行时无需从代码仓库加载脚本。
+
+部分消息格式、写作、图像与字节处理代码改编自 [baby (Yu9191) 的 siri-llm 1.6.2](https://github.com/githubdulong/Script/tree/0269e9de4ee4ccc120a6fe1585b68e760e9c0c45/BabyBackup/siri-llm)，保留原作者署名与 MIT 许可证。新增 Stash 表单、服务商适配、会话管理、用量统计和测试。参考 [Stash 覆写与参数](https://stash.wiki/configuration/override) 和 [MitM 说明](https://stash.wiki/http-engine/mitm)。

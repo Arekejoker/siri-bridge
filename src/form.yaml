@@ -1,0 +1,123 @@
+name: 'SiriBridge · Stash'
+desc: '个人设备使用。停用旧版。选择服务商，只填对应密钥，先说「让千问测试插件」。启用的内容会发给所选服务商，API 单独计费。'
+version: '0.1.0-beta.1'
+category: 'AI'
+arguments-version: 1
+arguments:
+  provider:
+    type: select
+    title: '对话服务商'
+    default: 'openai'
+    options:
+      - value: openai
+        label: OpenAI
+      - value: deepseek
+        label: DeepSeek
+      - value: claude
+        label: Claude
+      - value: gemini
+        label: Gemini
+  key:
+    type: input
+    title: 'OpenAI API Key'
+    description: '仅发往 api.openai.com。请用专用项目的密钥，不要分享参数页。'
+  deepseekKey:
+    type: input
+    title: 'DeepSeek API Key'
+    description: '仅发往 api.deepseek.com。'
+  claudeKey:
+    type: input
+    title: 'Claude API Key'
+    description: '仅发往 api.anthropic.com。'
+  geminiKey:
+    type: input
+    title: 'Gemini API Key'
+    description: '仅发往 generativelanguage.googleapis.com。'
+  chat:
+    type: switch
+    title: 'Siri 文字问答'
+    default: true
+  memory:
+    type: switch
+    title: '记住同一会话的近 4 轮'
+    description: '在 Stash 本机明文保留文字，闲置 10 分钟失效。说「让千问清除插件记录」可清除。'
+    default: false
+  compose:
+    type: switch
+    title: '写作工具 · 创作'
+    description: '允许发送创作要求与选中的文字。关闭时保留系统原有处理。'
+    default: false
+  vision:
+    type: switch
+    title: '视觉智能与 Siri 图片'
+    description: '允许向识图服务发送本轮附带的照片或截图。不读取相册或主动截屏。'
+    default: false
+  pdf:
+    type: switch
+    title: 'PDF 附件（实验）'
+    description: '允许发送随请求直接附带的小型 PDF，不下载外部文件。'
+    default: false
+  image:
+    type: switch
+    title: 'OpenAI 绘图（仅用 OpenAI 密钥，另计费）'
+    description: '独立于其他模型选择。说「让千问画一张海边灯塔」生成一张，缓存 10 分钟。'
+    default: false
+  style:
+    type: input
+    title: '自定义对话提示词'
+    default: '用提问的语言简洁回答，先说结论，适合语音朗读。'
+  writingProvider:
+    type: select
+    title: '写作服务商'
+    default: 'inherit'
+    options:
+      - value: inherit
+        label: 跟随对话
+      - value: openai
+        label: OpenAI
+      - value: deepseek
+        label: DeepSeek
+      - value: claude
+        label: Claude
+      - value: gemini
+        label: Gemini
+  mediaProvider:
+    type: select
+    title: '图片与 PDF 服务商'
+    description: '写作或对话带有附件时，文字和附件一起发送给这里选择的服务商。'
+    default: 'inherit'
+    options:
+      - value: inherit
+        label: 跟随对话
+      - value: openai
+        label: OpenAI
+      - value: deepseek
+        label: DeepSeek
+      - value: claude
+        label: Claude
+      - value: gemini
+        label: Gemini
+  model:
+    type: input
+    title: 'OpenAI 模型'
+    default: 'gpt-6.3-astra'
+  deepseekModel:
+    type: input
+    title: 'DeepSeek 模型'
+    default: 'deepseek-flash'
+  claudeModel:
+    type: input
+    title: 'Claude 模型'
+    default: 'claude-sonnet-5-5'
+  geminiModel:
+    type: input
+    title: 'Gemini 模型'
+    default: 'gemini-3.8-flash'
+  imageModel:
+    type: input
+    title: 'OpenAI 绘图模型'
+    default: 'gpt-image-2.5-flare'
+  rates:
+    type: input
+    title: '可选 · 每百万 token 的估算单价（美元）'
+    description: '格式为 模型ID=输入价/输出价，多组用逗号分隔。仅计算匹配的文本接口，不含绘图、缓存折扣等。'

@@ -1,0 +1,24 @@
+http:
+  mitm:
+    - prod-yabuli.qianwen.com
+  script:
+    - name: SiriBridgeRequest
+      match: '^https://prod-yabuli\.qianwen\.com/v1/sessions/(?:[\w-]+/)?responses(?:\?.*)?$'
+      type: request
+      require-body: true
+      max-size: 4194304
+      timeout: 120
+      argument: __ARGS__
+    - name: SiriBridgePicture
+      match: '^https://prod-yabuli\.qianwen\.com/siri-bridge-local/[a-f0-9]{32}\.(?:png|jpg|webp)$'
+      type: request
+      binary-mode: true
+      timeout: 10
+tiles:
+  - name: SiriBridgeStatus
+    title: 'SiriBridge'
+    content: '等待运行'
+    interval: 120
+    icon: 'waveform'
+    backgroundColor: '#22685C'
+script-providers:

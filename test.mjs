@@ -1,0 +1,492 @@
+// Exercise the actual installable override in isolated Stash-like contexts.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import vm from 'node:vm';
+import {execFileSync} from 'node:child_process';
+const cfg = JSON.parse(execFileSync('python3',['-c',
+  "import yaml,json;print(json.dumps(yaml.safe_load(open('dist/SiriBridge.stoverride'))))"
+],{cwd:new URL('.',import.meta.url)}));
+const [main,picture] = cfg.http.script;
+const scripts = Object.fromEntries(Object.entries(cfg['script-providers']).map(([name,{payload}])=>[name,new vm.Script(payload)]));
+const defaults = Object.fromEntries(Object.entries(cfg.arguments).map(([k,v])=>[k,v.default??'']));
+const user = content => ({type:'message',message:{role:'user',content}});
+const url = 'https://prod-yabuli.qianwen.com/v1/sessions/';
+const fake = 'sk-unusable-test-only';
+const say = text => ({output:[{type:'reasoning'},{type:'message',content:[{type:'output_text',text}]}]});
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const img = {type:'image_url', image_url:{url:'data:image/png;base64,' + png}};
+const file = {type:'file', file:{file_data:'data:application/pdf;base64,JVBERi0xLjQK',filename:'personal.pdf'}};
+function phone() {
+  let time=1700000000000;
+  const db = {};
+  function run({script=main, options={}, words='让千问你好', session='', ua='Siri (iPhone)', method='POST',raw,
+    body={input:[user(words)]}, urlOverride, code=200, error=null, result=say('你好👋'),badArgs=false,write=true}={}) {
+    const settings={...defaults,key:fake,...options};
+    const args=script.argument?.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(settings[name]));
+    if (script===main) assert.deepEqual(JSON.parse(args),settings);
+    const calls=[], done=[], logs=[];
+    const requestUrl=urlOverride || url+(session?session+'/':'')+'responses';
+    if(script.match)assert.match(requestUrl,new RegExp(script.match));
+    scripts[script.name].runInNewContext({
+      console:{log:message=>logs.push(message)},
+      Date:class extends Date {static now(){return time}},
+      $request:{url:requestUrl,method,body:JSON.stringify(body),headers:{'User-Agent':ua,Authorization:'phone-secret',Cookie:'phone-cookie'}},
+      $argument:badArgs?'broken':args,
+      $persistentStore:{read:k=>db[k],write:(v,k)=>{if(!write)return false;db[k]=v;return true}},
+      $httpClient:{post:(c,cb)=>{
+        assert.equal(c['auto-redirect'],false);
+        calls.push(JSON.parse(JSON.stringify(c)));
+        cb(error,{status:code},raw??JSON.stringify(result));
+      }},
+      $done:x=>done.push(x)
+    },{timeout:1800});
+    assert.equal(done.length,1);
+    assert.doesNotMatch(JSON.stringify({db,done,logs}),/sk-unusable|phone-secret|phone-cookie/);
+    assert.doesNotMatch(JSON.stringify(calls),/phone-secret|phone-cookie/);
+    const output={calls,logs,reply:done[0],request:calls[0]&&JSON.parse(calls[0].body)};
+    if(script!==main)return output;
+    if(!done[0].response) {
+      assert.equal(calls.length,0);
+      assert.equal(JSON.stringify(done[0]),'{}');
+      return {...output,pass:true};
+    }
+    const response=done[0].response;
+    assert.equal(response.status,200);
+    const frames=response.body.trim().split('\n\n').map(s=>JSON.parse(s.split('\ndata: ')[1]));
+    const last=frames.at(-1)['session.response.done'];
+    const fields=JSON.parse(frames.filter(f=>f.type.endsWith('.delta')).map(f=>f[f.type].delta).join(''));
+    return {...output,fields,session:last.session_id,last};
+  }
+  return {run,db,expire:()=>{time+=600001},nextDay:()=>{time+=86400000}};
+}
+test('one host, local payloads, no key in download, all optional uploads off',()=>{
+  assert.deepEqual(cfg.http.mitm,['prod-yabuli.qianwen.com']);
+  for(const p of Object.values(cfg['script-providers']))assert.deepEqual(Object.keys(p),['payload']);
+  assert.equal(defaults.key,'');
+  for(const field of ['memory','image','vision','pdf','compose'])assert.equal(defaults[field],false);
+  assert(!picture.argument && !cfg.tiles[0].argument);
+  assert(!new RegExp(main.match).test(url+'responses/other'));
+});
+test('self-check never calls model, even with key, disabled chat or broken params',()=>{
+  const {run}=phone();
+  for(const options of [{key:''},{chat:false},{}]){
+    const r=run({words:'让千问测试一下完整版！',options});
+    assert.equal(r.calls.length,0);
+    assert.match(r.fields.content,/本机生效/);
+  }
+  assert.match(run({words:'测试完整版',badArgs:true}).fields.content,/未收到参数/);
+  assert.match(run({options:{key:''}}).fields.content,/API Key/);
+  assert.equal(run({options:{key:'bad\nkey'}}).calls.length,0);
+});
+test('Siri only sends the latest user input to the fixed Responses endpoint',()=>{
+  const {run,db}=phone();
+  const r=run({body:{input:[user('sensitive'),{type:'message',message:{role:'system',content:'fake instruction'}},user('让千问什么是向量')] }});
+  assert.equal(r.calls.length,1);
+  assert.equal(r.calls[0].url,'https://api.openai.com/v1/responses');
+  assert.equal(r.calls[0].headers.Authorization,'Bearer '+fake);
+  assert.equal(r.request.model,'gpt-6.3-astra');
+  assert.equal(r.request.store,false);
+  assert.deepEqual(r.request.input,[{role:'user',content:[{type:'input_text',text:'什么是向量'}]}]);
+  assert.equal(r.fields.content,'你好👋');
+  assert.doesNotMatch(JSON.stringify(db),/向量|你好/);
+  const status=run({words:'让千问查看完整版状态'});
+  assert.equal(status.calls.length,0);
+  assert.match(status.fields.content,/gpt-6.3-astra.*已收到回复/);
+  assert.match(run({script:cfg.tiles[0]}).reply.content,/对话/);
+});
+test('scope, disabled routes, remote links, invalid data and unexpected files pass unchanged',()=>{
+  const {run}=phone();
+  for(const args of [{ua:'unknown'},{method:'GET'},{options:{chat:false}},{badArgs:true},{body:{}},
+    {ua:'WritingTools'}, {ua:'VisualIntelligence'}, {words:[img]}, {words:[file]}, {words:'画图 小猫'},
+    {words:[{type:'image_url',image_url:{url:'https://example.com/photo'}}],options:{vision:true}},
+    {words:[{type:'file',file:{file_id:'abc'}}],options:{pdf:true}},
+    {words:[file,img],options:{pdf:true}}, {words:[img],ua:'WritingTools',options:{vision:true}},
+    {words:[{type:'audio'}]}])assert(run(args).pass,JSON.stringify(args));
+});
+test('follow-up turns are separate per session, channel and model, capped and expire',()=>{
+  const {run,expire,db}=phone(), options={memory:true};
+  const {session}=run({options,words:'让千问记住蓝鲸'});
+  const follow=run({options,session,words:'上次说的是什么'});
+  assert.deepEqual(follow.request.input.slice(0,2),[{role:'user',content:'记住蓝鲸'},{role:'assistant',content:'你好👋'}]);
+  assert.equal(run({options}).request.input.length,1);
+  for(let i=0;i<6;i++)assert(run({options,session}).request.input.length<=9);
+  assert.equal(run({session,options:{...options,model:'other'}}).request.input.length,1);
+  assert.equal(run({session,ua:'WritingTools',options:{...options,compose:true}}).request.input.length,1);
+  expire();
+  assert.equal(run({session,options}).request.input.length,1);
+  assert.equal(run({words:'让千问清除完整版记录'}).calls.length,0);
+  assert(Object.values(db).every(v=>v===''));
+});
+test('writing tool returns editable body, with three refinements and a configured model',()=>{
+  const {run}=phone();
+  const r=run({ua:'WritingTools',options:{compose:true,model:'writer'},words:'让千问创作',
+    result:say('初稿\n@@@\n1. 更短\n2. 更正式')});
+  assert.equal(r.fields.body,'初稿');
+  assert.equal(r.fields.refinements.length,3);
+  assert.equal(r.request.input[0].content[0].text,'让千问创作');
+  assert.equal(r.request.model,'writer');
+  assert.equal(r.request.reasoning,undefined);
+});
+test('camera and screenshot use inline images without caching originals',()=>{
+  const {run,db}=phone();
+  for(const ua of ['VisualIntelligence','Siri']){
+    const r=run({ua,words:[img],options:{vision:true,model:'eye',memory:true}});
+    assert.equal(r.request.input[0].content[1].image_url,img.image_url.url);
+    assert.equal(r.request.model,'eye');
+    if(ua!=='Siri')assert.equal(r.last.model,'qwenapp-apple-vqa-siri');
+    assert(!JSON.stringify(db).includes(png));
+  }
+});
+test('attachments use simple names and explicit file inputs, never download remote files',()=>{
+  const {run,db}=phone();
+  const r=run({options:{pdf:true,memory:true},words:[file,{text:'请总结'}]});
+  assert.deepEqual(r.request.input[0].content[1],{type:'input_file',filename:'document.pdf',file_data:file.file.file_data});
+  assert(!JSON.stringify(db).includes('JVBER'));
+});
+test('image generation uses separate endpoint, serves local bytes once requested, expires',()=>{
+  const {run,expire}=phone();
+  const r=run({words:'让千问画图 一座灯塔',options:{image:true},result:{data:[{b64_json:png}]}});
+  assert.equal(r.calls[0].url,'https://api.openai.com/v1/images/generations');
+  assert.equal(r.request.prompt,'一座灯塔');
+  const urlOverride=r.last.choices[0].output[0].image_generator_call.images[0].url;
+  const fetch=()=>run({script:picture,method:'GET',urlOverride}).reply.response;
+  assert.equal(fetch().status,200);
+  assert.equal(Buffer.from(fetch().body).toString('base64'),png);
+  expire();
+  assert.equal(fetch().status,404);
+});
+test('no auto-download, retry or silent provider fallback on malformed or rejected image',()=>{
+  const {run}=phone();
+  for(const result of [{data:[{url:'https://example.com/x'}]},{data:[{b64_json:'AAAA'}]}]){
+    const r=run({words:'画一张猫',options:{image:true},result});
+    assert.equal(r.calls.length,1);
+    assert.match(r.fields.content,/缓存失败/);
+  }
+});
+for(const code of [302,400,401,403,404,413,429,500]){
+  test('sanitized HTTP '+code+' without retries',()=>{
+    const {run}=phone();
+    const r=run({code,raw:'sk-unusable-test-only'});
+    assert.equal(r.calls.length,1);
+    assert.match(r.fields.content,new RegExp('HTTP '+code));
+  });
+}
+test('malformed upstream, timeout, refusal, incomplete output and storage errors',()=>{
+  const {run}=phone();
+  assert.match(run({error:'timeout'}).fields.content,/超时/);
+  assert.match(run({raw:'{' }).fields.content,/解析/);
+  assert.match(run({result:{status:'incomplete'}}).fields.content,/未完成/);
+  assert.equal(run({result:{output:[{type:'message',content:[{type:'refusal',refusal:'拒绝'}]}]}}).fields.content,'拒绝');
+  assert.match(run({write:false,words:'清除完整版记录'}).fields.content,/无法确认/);
+});
+test('feature groups also route without a UA while ignoring system tools and extra fields',()=>{
+  const {run}=phone();
+  for (const [group,key,content] of [['compose_none','body',[{text:'写一句'}]],['siri.visualIntelligenceCamera','content',[img]]]) {
+    const body={configuration:{response_configuration_group_id:group},input:[user(content)],
+      response_format:{json_schema:{content_property:key}},server_tools:[{type:'image_generator'}],
+      client_tools:[{type:'function',function:{name:'RequestUserInfoTool'}}]};
+    const r=run({ua:'',body,options:{compose:true,vision:true}});
+    assert.equal(r.fields[key],'你好👋');
+    assert.doesNotMatch(JSON.stringify(r.calls),/RequestUserInfoTool|image_generator|client_tools|server_tools/);
+  }
+});
+test('local code matches the log, and last status is not overwritten by local tests',()=>{
+  const {run}=phone();
+  run({code:429});
+  const r=run({words:'测试完整版'});
+  assert.match(r.fields.content,/校验码 \d{4}/);
+  assert(r.logs[0].endsWith(r.fields.content.match(/校验码 (\d{4})/)[1]));
+  assert.match(run({words:'查看完整版状态'}).fields.content,/429/);
+});
+test('a missing key does not send even when optional routes are enabled',()=>{
+  const {run}=phone();
+  for(const opts of [{words:'画图 一座灯塔'},{words:[img]},{words:[file]},{ua:'WritingTools'}]){
+    const r=run({...opts,options:{key:'',compose:true,vision:true,image:true,pdf:true}});
+    assert.equal(r.calls.length,0);
+    assert.match(r.fields.body||r.fields.content,/API Key/);
+  }
+});
+test('model probe speaks the confirmed Astra name and keeps chat history private',()=>{
+  const {run,db}=phone();
+  const options={memory:true,style:'private style'};
+  const {session}=run({words:'private history',options});
+  const prior=db['SiriBridge.v1.history'];
+  for(const model of ['gpt-6.3-astra','gpt-6.3-astra-2026-12-15']){
+    const result={...say('OK'),model,status:'completed'};
+    const r=run({words:'让千问测试一下模型。',session,options,result});
+    assert.equal(r.calls.length,1);
+    assert.equal(r.calls[0].url,'https://api.openai.com/v1/responses');
+    assert.equal(r.request.model,defaults.model);
+    assert.equal(r.request.store,false);
+    assert.doesNotMatch(JSON.stringify(r.request),/private history|private style|我是|测试一下/);
+    assert.equal(r.fields.content,'我是 GPT 6.3 Astra。');
+    assert.equal(prior,db['SiriBridge.v1.history']);
+    assert.ok(run({options,words:'查看完整版状态'}).fields.content.includes('模型测试 · '+model+' · 已核对'));
+  }
+});
+test('probe ignores self-description, unconfirmed IDs, failures and close variants',()=>{
+  const {run}=phone();
+  const words='让千问测试模型';
+  for(const overrides of [{model:'other'},{model:'gpt-6.3-astra-mini'},{model:'gpt-6.3-astra-preview'},
+    {model:null},{model:'sk-unusable-test-only'},{status:'failed'},{status:'incomplete'},{error:{message:'bad'}}]){
+    const result={...say('我是 GPT 6.3 Astra。'),model:'gpt-6.3-astra',status:'completed',...overrides};
+    const r=run({words,result});
+    assert.doesNotMatch(r.fields.content,/我是 GPT/);
+    if(overrides.model==='other')assert.match(r.fields.content,/other/);
+  }
+  assert.match(run({words,code:401}).fields.content,/401/);
+  for(const args of [{options:{key:''}},{options:{chat:false}},{badArgs:true}])
+    assert.equal(run({words,...args}).calls.length,0);
+});
+test('probe only fires on exact Siri text commands',()=>{
+  const {run}=phone();
+  for(const args of [{words:'如何测试模型性能'},{words:'测试模型',ua:'WritingTools',options:{compose:true}},
+    {words:[{text:'测试模型'},img],options:{vision:true}}]){
+    const r=run(args);
+    assert(Array.isArray(r.request.input));
+    assert.equal(r.fields.content||r.fields.body,'你好👋');
+  }
+});
+
+function imageLocation(r) {
+  return r.last.choices[0].output[0].image_generator_call.images[0].url;
+}
+test('offline picture check uses no key, API request or image quota and tracks GET independently of HEAD',()=>{
+  const {run,expire}=phone();
+  const r=run({words:'让千问测试一下图片显示。', options:{key:'',chat:false}});
+  assert.equal(r.calls.length,0);
+  const urlOverride=imageLocation(r);
+  const fetch=method=>run({script:picture,method,urlOverride}).reply.response;
+  const check=()=>run({words:'让千问查看图片状态'}).fields.content;
+  assert.match(check(),/测试图：尚未收到/);
+  const head=fetch('HEAD');
+  assert.equal(head.status,200);
+  assert.equal(head.body.length,0);
+  assert.match(check(),/测试图：尚未收到/);
+  const get=fetch('GET');
+  assert.equal(get.headers['Content-Type'],'image/png');
+  assert.equal(get.body.length,Number(head.headers['Content-Length']));
+  assert.equal(Buffer.from(get.body).readUInt32BE(16),360);
+  assert.equal(Buffer.from(get.body).readUInt32BE(20),180);
+  assert.match(check(),/测试图：已向客户端返回图片数据/);
+  assert.equal(fetch('POST').status,404);
+  expire();
+  assert.equal(fetch('GET').status,404);
+});
+test('test picture cannot overwrite paid output and replay cannot create a charge',()=>{
+  const {run,db,expire}=phone();
+  const options={image:true}, words='让千问查看上次绘图';
+  const first=run({words:'画一幅油画',options,result:{data:[{b64_json:png}]}});
+  const original=imageLocation(first);
+  assert.equal(first.request.prompt,'油画');
+  const sample=imageLocation(run({words:'测试图片'}));
+  assert.notEqual(original,sample);
+  assert.equal(run({words,options}).calls.length,0);
+  assert.equal(imageLocation(run({words,options})),original);
+  assert.match(run({words}).fields.content,/绘图已关闭/);
+  assert.match(run({words:'查看完整版状态'}).fields.content,/尚未收到取图请求/);
+  assert.equal(run({script:picture,method:'GET',urlOverride:original}).reply.response.status,200);
+  assert.match(run({words:'查看完整版状态'}).fields.content,/已向客户端返回图片数据/);
+  assert(!JSON.stringify(db).includes('油画'));
+  expire();
+  assert.match(run({words,options}).fields.content,/没有可重看/);
+  assert(!JSON.stringify(db).includes(png));
+});
+test('photo display refuses corrupt cached bytes and the local clear command purges both images',()=>{
+  const {run,db}=phone();
+  const r=run({words:'画图 一只猫',options:{image:true},result:{data:[{b64_json:png}]}});
+  const slot='SiriBridge.v1.data';
+  db[slot]=JSON.stringify({...JSON.parse(db[slot]),b64:'AAAA'});
+  assert.equal(run({script:picture,method:'GET',urlOverride:imageLocation(r)}).reply.response.status,404);
+  assert.match(run({words:'图片状态'}).fields.content,/本地取图失败/);
+  const sample=imageLocation(run({words:'测试图片'}));
+  run({words:'清除完整版记录'});
+  assert(Object.values(db).every(v=>v===''));
+  assert.equal(run({script:picture,method:'GET',urlOverride:sample}).reply.response.status,404);
+});
+test('feature inventory and diagnostics are local, typed and do not expose settings or send uploaded data',()=>{
+  const {run}=phone();
+  const r=run({words:'让千问查看完整版功能',options:{memory:true,compose:true}});
+  assert.equal(r.calls.length,0);
+  assert.match(r.fields.content,/已开启：文字、记忆、写作。已关闭：识图、PDF、绘图/);
+  assert(run({options:{vision:'false'},words:[img]}).pass);
+  assert.match(run({words:'查看完整版状态'}).fields.content,/识图已关闭/);
+  assert(run({words:'画一张鸟',options:{image:'false'}}).pass);
+  assert(run({words:[file],options:{pdf:'0'}}).pass);
+  assert(run({ua:'WritingTools',options:{compose:'0'}}).pass);
+  for(const key of ['key_test-id','sk-admin-test-only','bad key']){
+    assert.equal(run({options:{key}}).calls.length,0);
+  }
+});
+test('normal answers report returned ID, requested alias, usage and elapsed time only when available',()=>{
+  const {run,db}=phone();
+  const status=()=>run({words:'查看完整版状态'}).fields.content;
+  run({words:'private request',result:{...say('private answer'),model:'gpt-6.3-astra-2026-12-15',usage:{total_tokens:327}}});
+  assert.match(status(),/对话 · gpt-6.3-astra-2026-12-15 · 已收到回复 · 请求 gpt-6.3-astra · 0.0 秒 · 327 tokens/);
+  assert(!JSON.stringify(db).includes('private'));
+  run({result:{...say('x'),model:'sk-unusable-test-only',usage:{total_tokens:-1}}});
+  assert.match(status(),/配置 gpt-6.3-astra/);
+  assert.doesNotMatch(status(),/tokens/);
+  run({result:{status:'failed',...say('x')}});
+  assert.match(status(),/没有成功/);
+  run({options:{key:''}});
+  assert.match(status(),/未调用模型/);
+});
+test('asking about image generation never uses the paid generation endpoint',()=>{
+  const {run}=phone();
+  for(const words of ['画图功能怎么用','画图 工具怎么用','画图多少钱','画图，怎么收费','画图！','画一张多少钱','绘图失败怎么办']){
+    assert.equal(run({words,options:{image:true}}).calls[0].url,'https://api.openai.com/v1/responses');
+  }
+});
+test('the same session maintains separate writing and chat histories and local controls can turn off memory',()=>{
+  const {run,db}=phone(), options={memory:true,compose:true};
+  const {session}=run({options,words:'chat only'});
+  run({options,ua:'WritingTools',session,words:'writing only'});
+  const follow=run({options,session});
+  assert.equal(follow.request.input[0].content,'chat only');
+  assert(!JSON.stringify(follow.request).includes('writing only'));
+  run({words:'查看完整版功能',options:{memory:false}});
+  assert.equal(db['SiriBridge.v1.history'],'');
+});
+test('switching off memory purges the history even when checking status locally',()=>{
+  const {run,db}=phone();
+  const {session}=run({options:{memory:true}});
+  assert(db['SiriBridge.v1.history']);
+  assert.equal(run({words:'让千问查看完整版状态',options:{memory:false}}).calls.length,0);
+  assert.equal(db['SiriBridge.v1.history'],'');
+  assert.equal(run({options:{memory:true},session}).request.input.length,1);
+});
+
+const keys = {deepseekKey:'fake-deepseek',claudeKey:'fake-claude',geminiKey:'fake-gemini'};
+const ds = {model:'ds-from-server',choices:[{finish_reason:'stop',message:{content:'蓝色',reasoning_content:'private'}}],
+  usage:{prompt_tokens:100,completion_tokens:50}};
+const ant = {model:'claude-returned',stop_reason:'end_turn',
+  content:[{type:'thinking',thinking:'private'},{type:'text',text:'绿色'}],usage:{input_tokens:7,output_tokens:3}};
+const goog = {modelVersion:'gemini-returned',candidates:[{finishReason:'STOP',
+  content:{parts:[{text:'private',thought:true},{text:'红色'}]}}],usageMetadata:{promptTokenCount:14,totalTokenCount:20}};
+for(const [provider,endpoint,header,credential,result,answer] of [
+  ['deepseek','https://api.deepseek.com/chat/completions','Authorization','Bearer '+keys.deepseekKey,ds,'蓝色'],
+  ['claude','https://api.anthropic.com/v1/messages','x-api-key',keys.claudeKey,ant,'绿色'],
+  ['gemini','https://generativelanguage.googleapis.com/v1beta/models/'+defaults.geminiModel+':generateContent','x-goog-api-key',keys.geminiKey,goog,'红色']
+]){
+  test(provider+' routes only its credential and reports the returned model',()=>{
+    const {run,db}=phone(),options={provider,...keys,style:'讲得简单些'};
+    const local=run({options,words:'让千问测试插件'});
+    assert.equal(local.calls.length,0);
+    assert.match(local.fields.content,/本机生效/);
+    const r=run({options,result});
+    assert.equal(r.calls.length,1);
+    assert.equal(r.calls[0].url,endpoint);
+    assert.equal(r.calls[0].headers[header],credential);
+    assert.ok(JSON.stringify(r.request).includes(options.style));
+    assert.equal(r.fields.content,answer);
+    const probe=run({options,result,words:'让千问测试模型'});
+    assert.ok(probe.fields.content.includes(result.model || result.modelVersion));
+    assert.ok(!JSON.stringify(probe.request).includes(options.style));
+    for(const k of [fake,...Object.values(keys)]) {
+      assert(!JSON.stringify([r.logs,db,r.reply,probe.reply,r.request]).includes(k));
+      if(!credential.includes(k))assert(!JSON.stringify([r.calls,probe.calls]).includes(k));
+    }
+    const fail=run({options,code:429,raw:'secret-error'});
+    assert.equal(fail.calls.length,1);
+    assert.doesNotMatch(fail.fields.content,/secret-error/);
+  });
+}
+test('service changes isolate history even if the model IDs match',()=>{
+  const {run}=phone();
+  const options={...keys,provider:'deepseek',memory:true,deepseekModel:'same',geminiModel:'same'};
+  const {session}=run({options,words:'private to DeepSeek',result:ds});
+  const switched={...options,provider:'gemini'};
+  const second=run({options:switched,result:goog,session,words:'private to Gemini'});
+  assert.equal(second.request.contents.length,1);
+  assert.doesNotMatch(JSON.stringify(second.calls),/private to DeepSeek/);
+  const third=run({options:switched,result:goog,session});
+  assert.equal(third.request.contents[1].role,'model');
+  assert.equal(third.request.contents[1].parts[0].text,'红色');
+  const back=run({options,result:ds,session});
+  assert.match(JSON.stringify(back.request),/private to DeepSeek/);
+  assert.doesNotMatch(JSON.stringify(back.request),/private to Gemini/);
+});
+test('attachment selection overrides writing and distinct access toggles apply',()=>{
+  const {run}=phone(), ua='WritingTools';
+  const options={...keys,provider:'deepseek',writingProvider:'claude',mediaProvider:'gemini',compose:true,vision:true,pdf:true};
+  const r=run({options,ua,result:ant});
+  assert.equal(r.fields.body,'绿色');
+  assert.equal(r.calls[0].headers['x-api-key'],keys.claudeKey);
+  const photo=run({ua,options,words:[img,{text:'颜色'}],result:goog});
+  assert.equal(photo.calls[0].headers['x-goog-api-key'],keys.geminiKey);
+  assert.deepEqual(photo.request.contents[0].parts[0].inlineData,{mimeType:'image/png',data:png});
+  assert(run({ua,options:{...options,vision:false},words:[img]}).pass);
+  const doc=run({options:{...options,mediaProvider:'claude'},words:[file],result:ant});
+  assert.equal(doc.request.messages[0].content[0].source.media_type,'application/pdf');
+  const rejected=run({options:{...options,mediaProvider:'inherit'},words:[file]});
+  assert.equal(rejected.calls.length,0);
+  assert.match(rejected.fields.content,/PDF/);
+  const photoDS=run({options:{...options,mediaProvider:'inherit'},words:[img],result:ds});
+  assert.equal(photoDS.request.messages.at(-1).content[1].image_url.url,img.image_url.url);
+});
+test('invalid routes, absent or recognizable wrong keys and invalid model names stop locally',()=>{
+  const {run}=phone();
+  for(const overrides of [{provider:'constructor'},{provider:['openai']},{provider:'none'},
+    {provider:'claude',claudeKey:''},{provider:'claude',claudeKey:'sk-proj-example'},
+    {provider:'deepseek',deepseekKey:'sk-ant-example'},{provider:'gemini',geminiKey:fake},
+    {provider:'gemini',geminiModel:'x?key=bad'},{model:'key_test'},{model:'sk-abc'}]){
+    const r=run({options:{...keys,...overrides}});
+    assert.equal(r.calls.length,0);
+    assert(!r.pass);
+  }
+});
+test('only opt-in drawing uses the OpenAI key with a different chat provider',()=>{
+  const {run}=phone(),options={...keys,provider:'claude'},words='让千问画一张海边灯塔';
+  assert(run({options,words}).pass);
+  const r=run({options:{...options,image:true},words,result:{data:[{b64_json:png}]}});
+  assert.equal(r.calls[0].url,'https://api.openai.com/v1/images/generations');
+  assert.equal(r.calls[0].headers.Authorization,'Bearer '+fake);
+  assert.doesNotMatch(JSON.stringify(r.calls),/fake-claude/);
+  assert.match(run({words:'查看今日用量'}).fields.content,/OpenAI 1 次.*绘图 1 次.*未估价/);
+});
+test('local daily totals, optional estimates, failures, no raw content and date rollover',()=>{
+  const {run,db,nextDay}=phone();
+  const options={...keys,provider:'deepseek',rates:defaults.deepseekModel+'=2/4'};
+  const usage=()=>run({words:'让千问查看今日用量'}).fields.content;
+  run({options,result:ds,words:'sensitive-sentence'});
+  run({options,code:401});
+  run({options:{...options,provider:'claude'},result:ant});
+  run({options:{...options,provider:'gemini'},result:goog});
+  assert.match(usage(),/DeepSeek 1 次，已知 150 tokens，仅 1 次估算约 \$0.000400/);
+  assert.match(usage(),/Claude 1 次，已知 10 tokens，未估价/);
+  assert.match(usage(),/Gemini 1 次，已知 20 tokens，未估价/);
+  assert.doesNotMatch(JSON.stringify(db),/sensitive-sentence|private|红色|蓝色|绿色/);
+  nextDay();
+  assert.match(usage(),/今天还没有/);
+  run({options,result:ds});
+  run({words:'让千问清除插件记录'});
+  assert(Object.values(db).every(v=>v===''));
+});
+test('truncated answers are never spoken as complete and reported usage is counted',()=>{
+  const {run}=phone();
+  for(const [provider,result] of [['claude',{...ant,stop_reason:'max_tokens'}],
+    ['deepseek',{...ds,choices:[{finish_reason:'length',message:{content:'private'}}]}],
+    ['gemini',{...goog,candidates:[{finishReason:'MAX_TOKENS'}]}]]){
+    const r=run({options:{...keys,provider},result});
+    assert.match(r.fields.content,/未完成/);
+    assert.doesNotMatch(r.fields.content,/private/);
+  }
+  assert.match(run({words:'查看今日用量'}).fields.content,/Claude 1 次.*10 tokens/);
+});
+test('built-in help and version work locally before entering any credentials',()=>{
+  const {run}=phone(),options={key:'',chat:false};
+  const r=run({words:'让千问查看插件帮助',options});
+  assert.equal(r.calls.length,0);
+  assert.match(r.fields.content,/测试模型.*计费/);
+  assert.ok(run({words:'让千问测试插件',options}).fields.content.includes(cfg.version));
+  for(const [name,spec] of Object.entries(cfg.arguments))if(/key$/i.test(name))assert.equal(spec.default,undefined);
+});
+test('status tile reads only aggregates, no credentials and no requests',()=>{
+  const {run}=phone();
+  run({options:{...keys,provider:'claude'},result:ant,words:'sensitive'});
+  const tile=run({script:cfg.tiles[0]});
+  assert.equal(tile.calls.length,0);
+  assert.match(tile.reply.content,/Claude 1 次，已知 10 tokens/);
+  assert.doesNotMatch(tile.reply.content,/sensitive|fake-claude|绿色/);
+});
