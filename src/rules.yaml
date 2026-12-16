@@ -24,8 +24,9 @@ http:
       argument: __ARGS__
 tiles:
   - name: SiriBridgeStatus
-    title: 'SiriBridge · 傲慢'
-    content: '等待运行'
+    title: 'SiriBridge · 配置 API Key ↗'
+    content: '点此打开本机设置，管理密钥与模型'
+    url: 'https://siribridge.invalid/'
     interval: 120
     icon: 'waveform'
     backgroundColor: '#13558C'

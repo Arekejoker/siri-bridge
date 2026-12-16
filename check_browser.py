@@ -17,6 +17,10 @@ with sync_playwright() as pw:
     page.route('**/*', handle)
     page.goto('https://install.example/test/')
     assert page.locator('#wizard').is_visible(),errors
+    for selector in ['#install .local','footer .local']:
+        link=page.locator(selector)
+        assert link.get_attribute('href')=='https://siribridge.invalid/'
+        assert 'API Key' in link.text_content()
     assert page.locator('input[type=text],input[type=password],textarea').count()==0
     def check_width():
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

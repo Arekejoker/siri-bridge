@@ -44,6 +44,12 @@ def build():
                     options.append(dict(value=service + '/' + model['value'], label=label))
         if name.lower().endswith('key') and 'default' in spec:
             raise ValueError('Never set a credential default')
+    # Only the native parameter sheet needs directions to the local page.
+    models = {k: v for k, v in fields.items() if k.endswith('Route')}
+    metadata['homepage'] = metadata['openUrl']
+    fields['chatRoute'] = dict(fields['chatRoute'], description=(
+        f"配置 API Key · {metadata['openUrl']} 启用后用 Safari 打开。密钥保存在本机，不上传给作者。"
+    ))
     form = yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True, width=500).strip()
     pairs = ['"' + name + '":${args.' + name + '|json}' for name in fields]
     rules = source('rules.yaml').replace('__ARGS__', "'{" + ','.join(pairs) + "}'")
@@ -54,7 +60,6 @@ def build():
         code = code.replace('__BRIDGE_VERSION__', metadata['version'])
         code = code.replace('__DEFAULTS__', json.dumps(defaults))
         if name == 'SiriBridgeSettings':
-            models = {k: v for k, v in fields.items() if k.endswith('Route')}
             code = code.replace('__MODELS__', json.dumps(models, ensure_ascii=False))
             code = code.replace('__PAGE__', json.dumps(source('settings.html'), ensure_ascii=False))
         if name == 'SiriBridgePicture':

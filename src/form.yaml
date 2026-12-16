@@ -1,7 +1,7 @@
 name: SiriBridge · Stash
-desc: 选模型即启用。用 Safari 打开 https://siribridge.invalid/ 保存密钥、刷新模型。本机选择优先，API 单独计费。
+desc: 配置 API Key → https://siribridge.invalid/ 启用后点 Stash 首页的 SiriBridge 卡片。密钥保存在本机，不上传给作者。刷新和调用时会发送给对应服务商。API 单独计费。
 openUrl: https://siribridge.invalid/
-version: 0.1.0-beta.5
+version: 0.1.0-beta.6
 author: 傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm
 category: AI
 arguments-version: 1

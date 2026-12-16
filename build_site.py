@@ -41,7 +41,6 @@ def preset(doc, service, label, selected):
             else:
                 default = next(o['value'] for o in options if '/' in o['value'])
         visible[k] = dict(spec, default=default, options=options)
-    visible['chatRoute']['description'] = '选择对话模型。简明版仅使用 ' + label + '。'
     settings = {k: v.get('default', '') for k, v in fields.items() if k not in visible}
     settings.update(guided=True, guidedProvider=service, profile=service+'-'+str(sum(
         1 << i for i, f in enumerate(features) if f in selected)))
@@ -50,7 +49,8 @@ def preset(doc, service, label, selected):
     summary = '、'.join(['文字问答'] + [fields[k+'Route']['title'].split('（')[0] for k in selected])
     header = {
         'name': 'SiriBridge · ' + label + ' 简明版',
-        'desc': f"{summary}。启用后在 Safari 打开 https://siribridge.invalid/ 保存密钥，刷新模型。API 单独计费。",
+        'desc': doc['desc'] + '预设功能为' + summary + '。',
+        'homepage': doc['homepage'],
         'openUrl': doc['openUrl'],
         'author': doc['author'], 'category': doc['category'], 'version': doc['version'],
         'arguments-version': 1,

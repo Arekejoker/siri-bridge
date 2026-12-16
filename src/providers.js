@@ -50,7 +50,7 @@ function selectRoute(opts,feature) {
   return {id,name:PROVIDERS[id].name,key:read('credential.'+id) || '',model};
 }
 function routeProblem({id,name,key,model},feature) {
-  if (!key) return '请在本机设置页 siribridge.invalid 填写 '+name+' API Key。';
+  if (!key) return '请点 Stash 首页的 SiriBridge 卡片，填写 '+name+' API Key。也可在 Safari 打开 https://siribridge.invalid/';
   if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
   if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
       (id === 'openai' && !/^sk-/.test(key)) ||

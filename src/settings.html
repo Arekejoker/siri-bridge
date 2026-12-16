@@ -20,6 +20,8 @@ label{font-weight:550;display:block;margin-top:10px}
 #controls select{font-weight:400;max-width:100%;text-overflow:ellipsis}
 #controls .warning{color:var(--red)}#reset{width:100%;margin-top:4px}button:disabled{opacity:.45}#delete{color:var(--red)}
 .action{background:#305bdb;color:#fff;width:100%;margin-top:9px;font-size:15px}
+#privacy{background:var(--bg);border-radius:12px;padding:6px 12px 10px;margin:9px 0}
+#privacy strong{color:var(--ink)}#privacy summary{color:var(--accent);cursor:pointer;font-size:13px;padding:4px 0}
 #badge{font-size:13px;color:var(--green)}#notes{padding:0 4px}
 #message:not(:empty){background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--line);position:sticky;top:4px;color:var(--accent);z-index:2}#message.error:not(:empty){color:var(--red)}
 h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--line);font-size:12px;border-radius:30px;padding:5px 11px;color:var(--muted)}
@@ -30,11 +32,18 @@ h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--
 <div id="panel" hidden>
 <section>
 <label for="service" style="margin:0">密钥管理</label><select id="service"></select>
-<p>这里只切换要管理的密钥。下方每项功能可单独选择模型。</p>
+<p>下方每项功能可单独选择模型。</p>
 <div class="flex"><h2 id="name">API 密钥</h2><span id="badge"></span></div>
+<div id="privacy">
+<p><strong>本机设置</strong> · 密钥保存在这台设备的 Stash 脚本存储中，不上传给插件作者或下载站。</p>
+<p>刷新模型或调用 API 时，插件会把密钥发给对应的模型服务商用于验证。</p>
+<details><summary>密钥如何保存？</summary>
+<p>密钥以明文保存在本机，未使用系统钥匙串。其他能访问脚本存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p>
+</details>
+</div>
 <div id="entry">
-<input id="key" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048" aria-label="API 密钥" placeholder="粘贴完整 API Key">
-<p>保存在本机脚本存储，未使用系统钥匙串。保存后不回显。</p>
+<input id="key" aria-describedby="privacy" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048" aria-label="API 密钥" placeholder="粘贴完整 API Key">
+<p>保存后不再显示完整密钥。</p>
 <button id="saveKey" class="action">保存到本机</button>
 </div>
 <div class="flex" id="manage"><button id="replace">更换密钥</button><button id="delete">移除密钥</button></div>

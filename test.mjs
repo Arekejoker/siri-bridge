@@ -873,3 +873,26 @@ test('guided control list restricts provider, supported tasks and stored choices
   assert.equal(run({template,options,ua,result:ds}).request.model,'deepseek-flash');
   assert(run({options,ua}).pass);
 });
+
+test('native help, missing-key prompt and tile before and after refresh point to the local page',()=>{
+  const page=origin+'/';
+  assert.equal(cfg.openUrl,page);
+  assert.equal(cfg.homepage,page);
+  const first=Object.values(cfg.arguments)[0];
+  for(const text of [cfg.desc,first.description]) {
+    assert(text.includes(page) && text.includes('API Key') && text.includes('不上传给作者'));
+  }
+  const {run}=phone();
+  const missing=run({options:{key:''}});
+  assert.equal(missing.calls.length,0);
+  assert(missing.fields.content.includes(page));
+  for(const tile of [cfg.tiles[0],run({script:cfg.tiles[0]}).reply]){
+    assert.equal(tile.url,page);
+    assert.match(tile.title,/配置 API Key/);
+  }
+  const {settings,requests}=settingsDevice();
+  assert.match(settings().html,/本机设置/);
+  assert(!settings({action:'load'}).hasKey);
+  assert(settings({action:'saveKey',key:'sk-local-only'}).hasKey);
+  assert.equal(requests.length,0);
+});

@@ -48,9 +48,17 @@ with sync_playwright() as pw:
     page.wait_for_selector('#panel')
     assert page.locator('#key').get_attribute('type') == 'password'
     assert not page.is_visible('#manage')
+    assert page.locator('#key').get_attribute('aria-describedby')=='privacy'
+    privacy=page.locator('#privacy')
+    assert '不上传给插件作者或下载站' in privacy.inner_text()
+    assert '发给对应的模型服务商' in privacy.inner_text()
+    privacy.locator('summary').click()
+    assert '明文' in privacy.inner_text()
+    privacy.locator('summary').click()
     page.fill('#key','sk-demo-only')
     page.click('#saveKey')
     page.wait_for_selector('#manage')
+    assert page.is_visible('#privacy')
     assert page.input_value('#key') == '' and not page.is_visible('#key')
     page.click('#refresh')
     page.wait_for_selector('select[name=chatRoute] option[value="openai/gpt-6-example"]', state='attached')

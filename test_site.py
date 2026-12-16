@@ -42,6 +42,9 @@ def check_site(directory=DEST):
             assert obj['version'] == catalog['version']
             assert obj['http']['mitm'] == template['http']['mitm']
             assert obj['tiles'] == template['tiles']
+            page = 'https://siribridge.invalid/'
+            assert obj['openUrl'] == obj['homepage'] == obj['tiles'][0]['url'] == page
+            assert page in obj['desc'] and page in obj['arguments']['chatRoute']['description']
             selected = {f for i,f in enumerate(info['features']) if mask & (1 << i)}
             visible = [k for k in template['arguments'] if k=='chatRoute' or k[:-5] in allowed]
             assert list(obj['arguments']) == visible
