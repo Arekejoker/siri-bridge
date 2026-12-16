@@ -50,7 +50,9 @@ def build():
     models = {k: v for k, v in fields.items() if k.endswith('Route')}
     metadata['homepage'] = metadata['openUrl']
     fields['chatRoute'] = dict(fields['chatRoute'], description=(
-        f"配置 API Key · {metadata['openUrl']} 启用后用 Safari 打开。密钥保存在本机，不上传给作者。"
+        "启用后点首页「SiriBridge · 配置 API Key ↗」卡片，或用 Safari 打开\n"
+        f"{metadata['openUrl']}\n"
+        "密钥保存在本机，不上传给作者。"
     ))
     form = yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True, width=500).strip()
     pairs = ['"' + name + '":${args.' + name + '|json}' for name in fields]

@@ -22,7 +22,7 @@
 name: SiriBridge · Stash
 desc: 配置 API Key → https://siribridge.invalid/ 启用后点 Stash 首页的 SiriBridge 卡片。密钥保存在本机，不上传给作者。刷新和调用时会发送给对应服务商。API 单独计费。
 openUrl: https://siribridge.invalid/
-version: 0.1.0-beta.7
+version: 0.1.0-beta.7.1
 author: 傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm
 category: AI
 arguments-version: 1
@@ -30,7 +30,11 @@ arguments:
   chatRoute:
     type: select
     title: 默认对话模型
-    description: 配置 API Key · https://siribridge.invalid/ 启用后用 Safari 打开。密钥保存在本机，不上传给作者。
+    description: '启用后点首页「SiriBridge · 配置 API Key ↗」卡片，或用 Safari 打开
+
+      https://siribridge.invalid/
+
+      密钥保存在本机，不上传给作者。'
     default: openai/gpt-6.3-astra
     options:
     - value: 'off'
@@ -1207,7 +1211,7 @@ script-providers:
           console.log('SiriBridge 本机测试 ' + code);
           const details=selected ? '对话服务商为 '+selected.name+'。'+(selected.key?'已填写密钥，尚未验证。':'尚未填写密钥。') :
             opts.chat?'请检查默认对话模型。':'文字问答已关闭。';
-          return answer('SiriBridge 已在本机生效，未调用模型。版本 0.1.0-beta.7。'+details+'本次校验码 '+code+'。');
+          return answer('SiriBridge 已在本机生效，未调用模型。版本 0.1.0-beta.7.1。'+details+'本次校验码 '+code+'。');
         }
         function localIssue(reason) {
           save('status',{feature:'未调用模型',result:reason,at:Date.now()});

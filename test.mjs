@@ -879,6 +879,8 @@ test('native help, missing-key prompt and tile before and after refresh point to
   assert.equal(cfg.openUrl,page);
   assert.equal(cfg.homepage,page);
   const first=Object.values(cfg.arguments)[0];
+  assert(first.description.split('\n').includes(page));
+  assert(first.description.includes(cfg.tiles[0].title));
   for(const text of [cfg.desc,first.description]) {
     assert(text.includes(page) && text.includes('API Key') && text.includes('不上传给作者'));
   }
