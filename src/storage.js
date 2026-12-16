@@ -65,3 +65,21 @@ function pendingDrawing() {
       /^\d{4}$/.test(p.code) && validID(p.model)) return p;
   save('pending',null);
 }
+
+// Bounded local activity, never request/response bodies, headers or attachments.
+function recentActivity() {
+  const rows=read('activity');
+  if (!Array.isArray(rows)) return [];
+  const fresh=rows.filter(recent).slice(0,8);
+  if (fresh.length!==rows.length) save('activity',fresh);
+  return fresh;
+}
+function recordActivity(entry) {
+  save('status',entry);
+  const {provider,feature,model,result,at,ms,tokens}=entry;
+  save('activity',[{provider,feature,model,result,at,ms,tokens},...recentActivity()].slice(0,8));
+}
+function clearRecords() {
+  return ['voice','pending','history','status','activity','usage','picture','data','sample']
+    .map(k=>save(k,null)).every(Boolean);
+}

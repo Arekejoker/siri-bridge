@@ -23,18 +23,36 @@ function customID(value) {
   return typeof value==='string' && value.length<=160 &&
     value.split('/').every(part=>validID(part) && part!=='.' && part!=='..');
 }
-function customAccount() {
-  const account=read('credential.custom');
+// Legacy account IDs remain valid. Extra accounts have a stable, non-secret
+// suffix. Provider protocol and credential storage must never be conflated.
+function kindOf(slot) { return slot.split('~')[0]; }
+function accountIndex() {
+  const index=read('accounts');
+  return index && typeof index==='object' && !Array.isArray(index) ? index : {};
+}
+function knownAccount(slot) {
+  if (typeof slot!=='string' || !Object.hasOwn(PROVIDERS,kindOf(slot))) return false;
+  return slot===kindOf(slot) || (/^[a-z]+~[a-z0-9]+$/.test(slot) && Object.hasOwn(accountIndex(),slot));
+}
+function accountSlots() {
+  return [...Object.keys(PROVIDERS),...Object.keys(accountIndex()).filter(k=>k.includes('~') && knownAccount(k))];
+}
+function accountEnabled(slot) {
+  return knownAccount(slot) && !accountIndex()[slot]?.disabled;
+}
+function customAccount(slot='custom') {
+  const account=read('credential.'+slot);
   return account && typeof account.key==='string' && account.key && account.base && customBase(account.base)===account.base &&
     ['chat','responses'].includes(account.api) ? account : null;
 }
-// Settings and Siri both require the current account's last complete listing.
-function modelCatalog(id) {
-  const account=id==='custom' ? customAccount() : read('credential.'+id);
-  if (!account) return null;
-  const list=read('models.'+id);
+function accountKey(slot) {
+  return kindOf(slot)==='custom' ? customAccount(slot)?.key : read('credential.'+slot);
+}
+function modelCatalog(slot) {
+  if (!accountEnabled(slot) || !accountKey(slot)) return null;
+  const list=read('models.'+slot);
   if (!Array.isArray(list?.chat) || !Array.isArray(list.image) ||
-      (id==='custom' && list.revision!==account.revision)) return null;
+      (kindOf(slot)==='custom' && list.revision!==customAccount(slot)?.revision)) return null;
   return list;
 }
 function listed(id,model,feature) {
@@ -52,8 +70,8 @@ function savedRoutes(opts) {
     if (saved[field]?.base!==opts[field]) {
       delete saved[field];
       changed=true;
-    } else if (saved[field]?.value?.startsWith('custom/') &&
-        saved[field].revision!==customAccount()?.revision) {
+    } else if (/^custom(?:~[a-z0-9]+)?\//.test(saved[field]?.value) &&
+        saved[field].revision!==customAccount(saved[field].value.split('/')[0])?.revision) {
       // Do not send the previous account's requests to a new endpoint.
       saved[field].value='off';
       changed=true;
@@ -81,30 +99,35 @@ function selectRoute(opts,feature) {
   if (value==='inherit' && ['compose','vision','pdf'].includes(feature)) value=opts.chatRoute;
   if (feature==='chat' && opts.chat && opts.provider!==opts.chatRoute.split('/')[0]) {
     const models=modelCatalog(opts.provider)?.chat || [];
-    const preferred=DEFAULTS[opts.provider];
+    const preferred=DEFAULTS[kindOf(opts.provider)];
     value=opts.provider+'/'+(models.length===1?models[0]:preferred);
   }
   if (typeof value!=='string') return null;
-  if (value.startsWith('custom/')) {
-    if (opts.guided && opts.guidedProvider!=='custom') return null;
-    const account=customAccount();
-    const model=value==='custom/@local' ? '' : value.slice(7);
-    return {id:'custom',name:'自定义',model:model || '',key:account?.key || '',
+  const [slot,...parts]=value.split('/');
+  if (!knownAccount(slot)) return null;
+  const id=kindOf(slot),enabled=accountEnabled(slot);
+  if (opts.guided && id!==opts.guidedProvider) return null;
+  const label=accountIndex()[slot]?.label;
+  const name=PROVIDERS[id].name+(label?' · '+label:'');
+  const common={id,slot,name,enabled,key:enabled ? accountKey(slot) || '' : ''};
+  if (id==='custom') {
+    const account=customAccount(slot);
+    return {...common,model:parts[0]==='@local'?'':parts.join('/'),
       base:account?.base,api:account?.api,revision:account?.revision};
   }
-  const [id,model,...rest]=value.split('/');
-  if (rest.length || !Object.prototype.hasOwnProperty.call(PROVIDERS,id) || !validID(model) ||
-      (opts.guided && id!==opts.guidedProvider) ||
+  const model=parts[0];
+  if (parts.length!==1 || !validID(model) ||
       (feature==='web' && id!=='openai') ||
       (feature==='image' && !['openai','gemini'].includes(id))) return null;
-  return {id,name:PROVIDERS[id].name,key:read('credential.'+id) || '',model};
+  return {...common,model};
 }
-function routeProblem({id,name,key,model},feature,checkingKey=false) {
+function routeProblem({id,slot=id,name,key,model,enabled},feature,checkingKey=false) {
+  if (enabled===false) return '账户已停用，请在本机设置中启用或更换账户。';
   const missing='请打开 https://siribridge.invalid/ 刷新'+name+'模型，选择列表中的型号并保存。';
   if (id==='custom') {
     if (!['chat','compose'].includes(feature)) return '自定义接口仅支持对话和写作，未发送附件。';
     if (!key) return '请打开 https://siribridge.invalid/ 在「自定义」中保存接口和 API Key。';
-    if (!customID(model) || !listed(id,model,feature)) return missing;
+    if (!customID(model) || !listed(slot,model,feature)) return missing;
     return;
   }
   if (!key) return '请在 Safari 打开 https://siribridge.invalid/ 填写 '+name+' API Key。';
@@ -116,7 +139,7 @@ function routeProblem({id,name,key,model},feature,checkingKey=false) {
       (id !== 'gemini' && /^(?:AIza|AQ\.)/.test(key)) ||
       (id === 'gemini' && /^sk-/.test(key))) return '请检查 '+name+' 的密钥格式。';
   if (!validID(model) || (id==='gemini' && !/^[a-z0-9_.-]+$/i.test(model))) return '请检查模型名称。';
-  if (!checkingKey && !listed(id,model,feature)) return missing;
+  if (!checkingKey && !listed(slot,model,feature)) return missing;
   if (id==='deepseek' && feature==='pdf') return 'DeepSeek 路径不发送 PDF。请更换文档服务商。';
   if (id==='deepseek' && feature==='vision' && /^deepseek-v4-pro/.test(model)) return '该 DeepSeek 模型未启用图片支持。';
 }
@@ -223,4 +246,12 @@ function imageBytes(id,data) {
     const item=part.inlineData || part.inline_data;
     if (!part.thought && /^image\/(jpeg|png|webp)$/.test(item?.mimeType || item?.mime_type)) return item.data;
   }
+}
+
+function assistantText(data) {
+  if (typeof data?.output_text === 'string') return data.output_text.trim();
+  if (!Array.isArray(data?.output)) return '';
+  return data.output.filter(x => x?.type === 'message' && Array.isArray(x.content))
+    .flatMap(x => x.content).map(x => x?.type === 'output_text' ? x.text :
+      x?.type === 'refusal' ? x.refusal : '').filter(x => typeof x === 'string').join('\n').trim();
 }

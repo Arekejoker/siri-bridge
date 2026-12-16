@@ -88,6 +88,8 @@ for (const [id,{file}] of Object.entries(catalog.clients)) {
     const ask=words=>run({url:siri,method:'POST',headers:{'User-Agent':'Siri'},
       body:JSON.stringify({input:[{type:'message',message:{role:'user',content:words}}]})});
     const page=await run({url:origin+'/',method:'GET',headers:{}});
+    const avatar=await run({url:origin+'/avatar.jpg',method:'GET',headers:{}});
+    assert.deepEqual([...new Uint8Array(qx?avatar.bodyBytes:avatar.body).slice(0,3)],[255,216,255]);
     assert.match(page.body,/type="password"/);
     assert.equal(page.headers['Cache-Control'],'no-store');
     assert.equal((await run({url:origin+'/settings',method:'POST',headers:{},body:'{}'})).status,qx?'HTTP/1.1 403 Forbidden':403);

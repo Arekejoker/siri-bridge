@@ -11,7 +11,7 @@ http:
       timeout: 120
       argument: __ARGS__
     - name: SiriBridgePicture
-      match: '^https://prod-yabuli\.qianwen\.com/siri-bridge-local/[a-f0-9]{32}\.(?:png|jpg|webp)$'
+      match: '^https://(?:siribridge\.invalid/avatar\.jpg|prod-yabuli\.qianwen\.com/siri-bridge-local/[a-f0-9]{32}\.(?:png|jpg|webp))$'
       type: request
       binary-mode: true
       timeout: 10

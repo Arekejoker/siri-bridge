@@ -14,7 +14,7 @@ function switchTarget(s) {
 function voiceChoice(opts) {
   const s=read('voice');
   if (!s) return opts.provider;
-  if (!recent(s) || s.base!==opts.chatRoute || !Object.prototype.hasOwnProperty.call(PROVIDERS,s.id)) {
+  if (!recent(s) || s.base!==opts.chatRoute || !knownAccount(s.id)) {
     save('voice',null);
     return opts.provider;
   }
@@ -22,7 +22,12 @@ function voiceChoice(opts) {
 }
 function switchChat(opts,id) {
   if (!opts.chat) return '文字问答已关闭，请先选择默认对话模型。';
-  const reset=id==='reset' || id===opts.provider;
+  const reset=id==='reset' || id===kindOf(opts.provider);
+  if (!reset) {
+    const candidates=accountSlots().filter(k=>kindOf(k)===id && modelCatalog(k)?.chat.length);
+    if (candidates.length>1) return '未切换。该服务商有多个可用账户，请在「功能」中指定账户和模型。';
+    if (candidates.length) id=candidates[0];
+  }
   const target=selectRoute({...opts,provider:reset?opts.provider:id},'chat');
   if (!target) return '请检查对话服务商。';
   if (!reset) {
@@ -61,7 +66,7 @@ function queueDrawing(prompt,route) {
   if (!save('pending',null)) return '暂时无法保存绘图确认，未调用模型。';
   if (prompt.length>1500) return '请将绘图描述缩短至 1500 字以内。';
   const code=String(Math.floor(Math.random()*9000)+1000);
-  if (!save('pending',{prompt,model:route.model,provider:route.id,code,at:Date.now()})) return '无法保存绘图确认，未调用模型。';
+  if (!save('pending',{prompt,model:route.model,provider:route.slot,code,at:Date.now()})) return '无法保存绘图确认，未调用模型。';
   return route.name+' 绘图将单独计费。模型 '+route.model+'。主题「'+prompt.slice(0,90)+(prompt.length>90?'…':'')+
     '」。请在 60 秒内说「让千问确认绘图 '+code+'」，或说「让千问取消绘图」。';
 }

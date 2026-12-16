@@ -79,7 +79,7 @@ function phone(mockCatalogs=true) {
     const fields=JSON.parse(frames.filter(f=>f.type.endsWith('.delta')).map(f=>f[f.type].delta).join(''));
     return {...output,fields,session:last.session_id,last};
   }
-  return {run,db,advance:ms=>{time+=ms},expire:()=>{time+=600001},nextDay:()=>{time+=86400000}};
+  return {run,db,now:()=>time,advance:ms=>{time+=ms},expire:()=>{time+=600001},nextDay:()=>{time+=86400000}};
 }
 test('one extension plus local settings, local payloads, no key in download, all optional uploads off',()=>{
   assert.equal(main.argument,cfg.http.script[2].argument);
@@ -713,15 +713,16 @@ function settingsDevice(options={},template=local.argument) {
     assert.match(url,new RegExp(local.match));
     const opts={...defaults,...options};
     scripts[local.name].runInNewContext({
+      Date:class extends Date {static now(){return device.now()}},
       $argument:template.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(opts[name])),
       $request:{url,headers,method:page?'GET':'POST',body:JSON.stringify(data)},
       $persistentStore:{read:k=>device.db[k],write:(v,k)=>{if(failWrite)return false;device.db[k]=v;return true}},
-      $httpClient:{get:(req,cb)=>{
+      $httpClient:Object.fromEntries(['get','post'].map(method=>[method,(req,cb)=>{
         requests.push(req);
         const next=pages.shift();
         if (!next) throw new Error('unexpected request');
         cb(null,{status:next.code||200},JSON.stringify(next));
-      }},
+      }])),
       $done:({response})=>replies.push(response)
     },{timeout:1500});
     assert.equal(replies.length,1);
@@ -897,6 +898,13 @@ test('guided control list restricts provider, supported tasks and stored choices
   const ua='WritingTools';
   assert.equal(run({template,options,ua,result:ds}).request.model,'deepseek-flash');
   assert(run({options,ua}).pass);
+  assert.equal(settings({action:'add',id:'openai',label:'不允许'}).status,400);
+  const extra=settings({action:'add',id:'deepseek',label:'工作'}).id;
+  assert.match(extra,/^deepseek~/);
+  settings({action:'saveKey',id:extra,key:'sk-secondary'});
+  settings({action:'refresh',id:extra},[{data:[{id:'deepseek-flash'}]}]);
+  assert.ok(settings({action:'choose',finish:true,values:{chatRoute:extra+'/deepseek-flash'}}).finished);
+  assert.equal(run({template,options,result:ds}).calls[0].headers.Authorization,'Bearer sk-secondary');
 });
 
 test('native help, missing-key prompt and tile before and after refresh point to the local page',()=>{
@@ -1123,4 +1131,108 @@ test('setup completion requires a saved, live model and compatible inherited cho
   settings({action:'refresh'},[{data:[{id:'gpt-6-other'}]}]);
   assert(!finish({}).finished);
   assert(!finish(valid).finished);
+});
+
+test('legacy routes skip setup and a second account never borrows the first credential or memory',()=>{
+  const {settings,run,db}=settingsDevice();
+  const model='gpt-6-example', list=()=>[{data:[{id:model}]}];
+  settings({action:'saveKey',id:'openai',key:'sk-local-only'});
+  settings({action:'refresh',id:'openai'},list());
+  settings({action:'choose',values:{chatRoute:'openai/'+model,memoryRoute:'last2'}});
+  assert.equal(settings({action:'load'}).seen,true);
+  assert(!db['SiriBridge.v1.setup.routes.full']);
+  const second=settings({action:'add',id:'openai',label:'工作'}).id;
+  assert.match(second,/^openai~/);
+  assert.ok(settings({action:'add',id:'openai',label:'工作'}).error);
+  settings({action:'saveKey',id:second,key:'sk-secondary'});
+  settings({action:'refresh',id:second},list());
+  const choose=(chat,compose)=>settings({action:'choose',finish:true,values:{chatRoute:chat+'/'+model,composeRoute:compose+'/'+model}});
+  assert.equal(choose('openai',second).finished,true);
+  const session='session-123';
+  assert.equal(run({session,words:'first-account-message'}).calls[0].headers.Authorization,'Bearer sk-local-only');
+  assert.equal(run({ua:'WritingTools'}).calls[0].headers.Authorization,'Bearer sk-secondary');
+  assert.equal(choose(second,'openai').finished,true);
+  run({words:'让千问切换到 GPT'});
+  const r=run({session});
+  assert.equal(r.calls[0].headers.Authorization,'Bearer sk-secondary');
+  assert.doesNotMatch(r.calls[0].body,/first-account-message/);
+  const disabled=settings({action:'toggle',id:second,enabled:false});
+  assert.ok(disabled.controls.find(c=>c.field==='chatRoute').pending);
+  assert.equal(run().calls.length,0);
+  assert.ok(choose(second,'openai').error);
+  assert.equal(run({ua:'WritingTools'}).calls[0].headers.Authorization,'Bearer sk-local-only');
+  settings({action:'remove',id:second});
+  assert.equal(run().calls.length,0);
+  assert.ok(!db['SiriBridge.v1.credential.'+second]);
+});
+
+test('independent custom endpoints can share a model ID without sharing a key',()=>{
+  const {settings,run}=settingsDevice();
+  const other=settings({action:'add',id:'custom',label:'第二个'}).id;
+  const model='vendor/example';
+  for (const [id,domain] of [['custom','one'],[other,'two']]) {
+    const base='https://'+domain+'.example.com/v1';
+    const save=key=>settings({action:'saveKey',id,key,base});
+    if (id===other) assert.ok(save('fake-token-one').error);
+    assert.ok(!save('fake-token-'+domain).error);
+    assert.ok(!settings({action:'refresh',id},[{data:[{id:model}]}]).error);
+  }
+  assert.equal(settings({action:'choose',finish:true,values:{
+    chatRoute:'custom/'+model,composeRoute:other+'/'+model
+  }}).finished,true);
+  for (const [ua,domain] of [['Siri','one'],['WritingTools','two']]) {
+    const [request]=run({ua}).calls;
+    assert.equal(request.url,'https://'+domain+'.example.com/v1/chat/completions');
+    assert.equal(request.headers.Authorization,'Bearer fake-token-'+domain);
+  }
+});
+
+test('only confirmed listed probes run, activity is bounded and clearing retains preferences and credentials',()=>{
+  const {settings,run,requests,expire}=settingsDevice();
+  const id='openai',model='gpt-6-example';
+  settings({action:'saveKey',id,key:'sk-local-only'});
+  settings({action:'refresh',id},[{data:[{id:model}]}]);
+  settings({action:'choose',finish:true,values:{chatRoute:id+'/'+model}});
+  const prompts={chat:'answer concisely',compose:'use a letter',vision:''};
+  settings({action:'preferences',theme:'dark',prompts});
+  assert.match(run().request.instructions,/answer concisely/);
+  const probe={action:'probe',id,model};
+  assert.ok(settings(probe).error);
+  assert.ok(settings({...probe,confirm:true,model:'gpt-unknown'}).error);
+  assert.equal(requests.length,1);
+  const ok=settings({...probe,confirm:true},[{status:'completed',output_text:'probe-secret-result',usage:{total_tokens:17}}]);
+  assert.match(ok.notice,/连接成功/);
+  assert.equal(ok.recent[0].tokens,17);
+  assert.doesNotMatch(JSON.stringify(ok),/probe-secret-result/);
+  assert.equal(JSON.parse(requests.at(-1).body).input,'Reply only with OK.');
+  for(let n=0;n<9;n++) run({words:'sensitive message'});
+  const state=settings({action:'load'});
+  assert.equal(state.recent.length,8);
+  assert.doesNotMatch(JSON.stringify(state),/sensitive message/);
+  expire();
+  assert.deepEqual(settings({action:'load'}).recent,[]);
+  run();
+  const clear=settings({action:'clear'});
+  assert.deepEqual(clear.recent,[]);
+  assert.deepEqual(clear.usage,[]);
+  assert.equal(clear.hasKey,true);
+  assert.deepEqual(clear.preferences,{theme:'dark',prompts});
+  const avatar=run({script:picture,method:'GET',urlOverride:origin+'/avatar.jpg'});
+  assert.deepEqual(Buffer.from(avatar.reply.response.body),readFileSync('assets/aoman.jpg'));
+});
+
+test('voice switching can use a unique extra account but does not guess between two',()=>{
+  const {settings,run}=settingsDevice();
+  const extra=settings({action:'add',id:'deepseek',label:'工作'}).id;
+  function configure(id,key) {
+    settings({action:'saveKey',id,key});
+    settings({action:'refresh',id},[{data:[{id:'deepseek-flash'}]}]);
+  }
+  configure(extra,'sk-secondary');
+  const change=()=>run({words:'让千问切换到 DeepSeek'}).fields.content;
+  assert.match(change(),/工作/);
+  assert.equal(run({result:ds}).calls[0].headers.Authorization,'Bearer sk-secondary');
+  configure('deepseek','sk-primary');
+  assert.match(change(),/多个可用账户/);
+  assert.equal(run().calls.length,0);
 });

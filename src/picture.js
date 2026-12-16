@@ -1,6 +1,6 @@
 const method = String($request.method || '').toUpperCase();
 // This public asset is embedded only in the local picture handler.
-if ($request.url === 'https://prod-yabuli.qianwen.com/siri-bridge-local/2050e54069681f2c9b3a626a0f560b9e.jpg') {
+if ($request.url === 'https://siribridge.invalid/avatar.jpg' || $request.url === 'https://prod-yabuli.qianwen.com/siri-bridge-local/2050e54069681f2c9b3a626a0f560b9e.jpg') {
   const supported=method==='GET'||method==='HEAD';
   const bytes=supported ? base64ToBytes('__AUTHOR_JPG__') : new Uint8Array(0);
   return $done({response:{status:supported?200:404,headers:{'Content-Type':'image/jpeg',

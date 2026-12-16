@@ -13,7 +13,7 @@ SCRIPTS = {
     'SiriBridgeRequest': 'frames sample extras compose bytes storage usage images input providers controls main',
     'SiriBridgePicture': 'sample bytes storage picture',
     'SiriBridgeStatus': 'providers storage usage tile',
-    'SiriBridgeSettings': 'storage providers catalog settings',
+    'SiriBridgeSettings': 'storage providers usage catalog settings',
 }
 
 def source(name):
@@ -74,7 +74,9 @@ def build():
         code = code.replace('__DEFAULTS__', json.dumps(defaults))
         if name == 'SiriBridgeSettings':
             code = code.replace('__MODELS__', json.dumps(models, ensure_ascii=False))
-            html = source('settings.html')
+            html = (source('settings.html').replace('__PANEL_CSS__', source('panel.css'))
+                    .replace('__PANEL_JS__', source('panel.js'))
+                    .replace('__BRIDGE_VERSION__', metadata['version']))
             for widget in ('address', 'progress'):
                 for ext in ('css', 'js'):
                     asset = (ROOT / 'wizard' / (widget + '.' + ext)).read_text(encoding='utf-8')
