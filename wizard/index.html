@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <title>SiriBridge · 安装向导</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="avatar"><img src="aoman.jpg" width="1344" height="768" alt=""></div>
+    <div><strong>SiriBridge</strong><small>傲慢 · Stash 安装向导</small></div>
+    <span id="version"></span>
+  </header>
+  <noscript>请在 Safari 中启用 JavaScript 后打开安装向导。</noscript>
+  <article id="wizard" hidden>
+    <ol class="steps" aria-label="安装进度"><li>选择服务</li><li>选择功能</li><li>导入 Stash</li></ol>
+    <section id="provider">
+      <h1 tabindex="-1">你有哪家的 API 密钥？</h1>
+      <p>模型已配好，密钥稍后在 Stash 里填。</p>
+      <label class="selector">
+        <select id="service" aria-label="选择服务商"></select>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 8 5 5 5-5"/></svg>
+      </label>
+      <div class="info" aria-live="polite">
+        <div class="pair"><span>默认模型</span><b id="model"></b></div>
+        <div class="pair"><span>只需填写</span><b id="field"></b></div>
+      </div>
+      <details id="keyHelp">
+        <summary>还没有密钥？</summary>
+        <p>打开官方控制台，登录后创建一个专用 API Key，妥善保存。聊天订阅和 API 额度分开，请先核对费用。</p>
+        <a class="getKey" target="_blank" rel="noopener noreferrer"></a>
+      </details>
+      <div class="actions"><button class="primary" id="next">下一步 <span aria-hidden="true">→</span></button></div>
+      <p class="note">需要 Stash 5.0+，且 Siri 已能使用千问。</p>
+    </section>
+    <section id="features" hidden>
+      <h1 tabindex="-1">文字问答已选好</h1>
+      <p>这些功能都可跳过，之后也能重新选择。</p>
+      <div id="options"></div>
+      <p class="note" id="limits"></p>
+      <div class="actions"><button class="back">上一步</button><button class="primary" id="continue">先用文字问答</button></div>
+    </section>
+    <section id="install" hidden>
+      <h1 tabindex="-1">最后，在 Stash 填一个密钥</h1>
+      <div class="info">
+        <div class="pair"><b id="selected"></b><span id="chosenModel"></span></div>
+        <div class="pair"><span id="enabled"></span></div>
+      </div>
+      <ol class="guide">
+        <li>停用其他 Siri 覆写，再导入这份配置。</li>
+        <li>在覆写的「参数」中粘贴 <b id="keyName"></b>，保存并启用。<a class="getKey" target="_blank" rel="noopener noreferrer"></a></li>
+        <li>保持 Stash 已连接，确认覆写、脚本和 MitM 开启。只信任本机生成的 CA。</li>
+      </ol>
+      <p class="note" id="consent"></p>
+      <div class="actions"><button class="back">上一步</button><a id="open" class="primary">用 Stash 导入 ↗</a></div>
+      <div class="secondary"><button id="copy">复制覆写地址</button><a id="download" download>下载文件</a></div>
+      <p role="status" id="copied"></p>
+      <details id="manual">
+        <summary>没有跳转？手动导入</summary>
+        <p>复制下方地址，打开 Stash → 覆写 → ＋ → 从 URL 下载。也可把下载的文件分享给 Stash 打开。</p>
+        <code id="address"></code>
+      </details>
+      <div class="check">
+        <h2>安装后怎么确认？</h2>
+        <b>「让千问测试插件」</b><p>看到版本号和四位校验码，说明插件已运行。这一步不调用模型。</p>
+        <b>「让千问测试模型」</b><p>核对接口返回的模型标识。这一步会调用 API，可能计费。</p>
+        <p id="extraHelp"></p>
+      </div>
+    </section>
+  </article>
+  <footer>
+    <small>本页不收集密钥 · API 由服务商计费</small>
+    <details>
+      <summary>需要多模型切换或自定义设置？</summary>
+      <p>完整版保留全部参数和语音切换。请停用其他版本，只启用一个 SiriBridge 覆写。</p>
+      <a id="full">导入完整版 ↗</a>　<a href="SiriBridge.stoverride" download>下载文件</a>
+    </details>
+    <details>
+      <summary>隐私与数据去向</summary>
+      <p>Stash 会在本机解密匹配的千问扩展请求。开启的功能会把相关文字或附件发给所选服务商，关闭的功能和未识别的请求可能交给原系统处理。不要分享参数、证书或配置导出文件。</p>
+      <p>网站没有密钥输入框。下载地址只区分服务商与功能，托管方可能看到这些选择。切换服务商或功能时请重新导入，并停用原来的覆写。</p>
+    </details>
+    <small>基于 baby (Yu9191) 的 siri-llm · MIT</small>
+  </footer>
+</main>
+</body>
+</html>

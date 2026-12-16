@@ -1,6 +1,6 @@
 name: 'SiriBridge · Stash'
 desc: '个人设备使用。停用旧版。前五项选一家服务商，只填对应的一个密钥，先说「让千问测试插件」。启用的内容会发给所选服务商，API 单独计费。'
-version: '0.1.0-beta.2'
+version: '0.1.0-beta.3'
 author: '傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm'
 category: 'AI'
 arguments-version: 1

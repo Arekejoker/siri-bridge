@@ -67,7 +67,8 @@ function runFull() {
   }
   if (command === 'cancel') return answer(save('pending',null)?'已取消待确认的绘图。':'清除失败，请勿确认。');
   if (command === 'help') return answer(
-    '对 Siri 说「让千问」加下面的指令。切换到 Claude、查看当前模型、恢复默认模型、查看插件作者。' +
+    '对 Siri 说「让千问」加下面的指令。查看当前模型、查看插件作者。' +
+    (opts?.guided ? '更换服务商或功能，请重新打开安装向导。' : '切换到 Claude、恢复默认模型。') +
     '联网搜索和确认绘图会额外计费。\n本机检查：测试插件、查看插件功能、查看插件状态、查看今日用量。' +
     '\n图片：测试图片、查看图片状态、查看上次绘图。\n清除缓存与统计：清除插件记录。' +
     '\n联网验证：测试模型，会调用对话 API，可能计费。');
@@ -82,8 +83,9 @@ function runFull() {
     return command ? answer('SiriBridge 未收到参数，请在 Stash 重新保存并应用。') : $done({});
   }
   const target=direct && switchTarget(question);
+  if (target && opts.guided) return answer('简明版固定使用一家服务商。更换请重新打开安装向导，或使用完整版。');
   if (target) return answer(switchChat(opts,target));
-  const effective={...opts,provider:voiceChoice(opts)};
+  const effective={...opts,provider:opts.guided ? opts.provider : voiceChoice(opts)};
   const selected=selectRoute(effective,'chat');
   if (!selected) return answer('请检查对话服务商。');
   if (command === 'features') return answer(enabledFeatures(opts,selected.name));
@@ -120,7 +122,7 @@ function runFull() {
   const query=direct ? webQuery(question) : null;
   const search=query!==null;
   if (search) {
-    if (!opts.chat || opts.web!==true) return localIssue('请先开启文字问答和 OpenAI 联网搜索。');
+    if (!opts.chat || opts.web!==true) return localIssue(opts.guided ? '请在安装向导选择 OpenAI 并开启联网搜索。' : '请先开启文字问答和 OpenAI 联网搜索。');
     if (selected.id!=='openai') return localIssue('联网搜索需要先切换到 OpenAI，未转发问题。');
     if (!query) return answer('请在「联网搜索」后加上要查询的内容。');
   }

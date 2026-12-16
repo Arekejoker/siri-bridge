@@ -20,11 +20,11 @@ const file = {type:'file', file:{file_data:'data:application/pdf;base64,JVBERi0x
 function phone() {
   let time=1700000000000;
   const db = {};
-  function run({script=main, options={}, words='让千问你好', session='', ua='Siri (iPhone)', method='POST',raw,
+  function run({script=main, template=script.argument, options={}, words='让千问你好', session='', ua='Siri (iPhone)', method='POST',raw,
     body={input:[user(words)]}, urlOverride, code=200, error=null, result=say('你好👋'),badArgs=false,write=true}={}) {
     const settings={...defaults,key:fake,...options};
-    const args=script.argument?.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(settings[name]));
-    if (script===main) assert.deepEqual(JSON.parse(args),settings);
+    const args=template?.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(settings[name]));
+    if (script===main && template===main.argument) assert.deepEqual(JSON.parse(args),settings);
     const calls=[], done=[], logs=[];
     const requestUrl=urlOverride || url+(session?session+'/':'')+'responses';
     if(script.match)assert.match(requestUrl,new RegExp(script.match));
@@ -656,4 +656,23 @@ test('completed web searches without rendered inline links add working Markdown 
   const r=run({options:{web:true},words:'让千问联网查询新闻',result});
   assert.match(r.fields.content,/结果。\s+\[来源 1\]\(https:\/\/example.org\/topic%281%29\)/);
   assert.equal(r.fields.content.match(/example.org/g).length,1);
+});
+test('guided mode ignores an old voice selection, stays on the chosen provider and explains the installer',()=>{
+  const {run}=phone();
+  const options={...keys,provider:'deepseek'};
+  run({options,words:'让千问切换到 Claude'});
+  const template=execFileSync('python3',['-B','-c',
+    "from build_site import OUT,preset,yaml; doc=yaml.safe_load(OUT.read_bytes()); print(yaml.safe_load(preset(doc,'deepseek','DeepSeek',[]))['http']['script'][0]['argument'])"
+  ],{cwd:new URL('.',import.meta.url),encoding:'utf8'}).trim();
+  const guided={options:{deepseekKey:keys.deepseekKey},template};
+  const answer=run({...guided,result:ds});
+  assert.equal(answer.calls[0].url,'https://api.deepseek.com/chat/completions');
+  assert.equal(answer.calls[0].headers.Authorization,'Bearer '+keys.deepseekKey);
+  const ask=words=>run({...guided,words});
+  assert.match(ask('让千问查看当前模型').fields.content,/DeepSeek/);
+  assert.match(ask('让千问查看插件帮助').fields.content,/安装向导/);
+  const change=ask('让千问切换到 GPT');
+  assert.equal(change.calls.length,0);
+  assert.match(change.fields.content,/简明版/);
+  assert.match(ask('让千问联网搜索今天的新闻').fields.content,/安装向导/);
 });
