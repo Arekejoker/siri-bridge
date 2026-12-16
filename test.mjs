@@ -734,7 +734,7 @@ test('native model parameters are dropdowns and the local settings page masks in
   assert.equal(requests.length,0);
 });
 function live(state,provider,field='chatRoute') {
-  return state.controls.find(c=>c.field===field).options.filter(o=>o.live && o.value.startsWith(provider+'/')).map(o=>o.value.split('/')[1]);
+  return state.controls.find(c=>c.field===field).options.filter(o=>o.live && o.value.startsWith(provider+'/')).map(o=>o.value.slice(provider.length+1));
 }
 test('runtime choices are applied on the next query, survive failed refresh, and reject unknown IDs',()=>{
   const {settings,run,requests}=settingsDevice();
@@ -895,4 +895,130 @@ test('native help, missing-key prompt and tile before and after refresh point to
   assert(!settings({action:'load'}).hasKey);
   assert(settings({action:'saveKey',key:'sk-local-only'}).hasKey);
   assert.equal(requests.length,0);
+});
+
+const endpoint='https://relay.example.org/api/v1';
+const customSetup={action:'saveKey',id:'custom',base:endpoint+'/',api:'chat',key:'relay-fixture-only',model:'org/model-1:fast'};
+const customChat={chatRoute:'custom/@local'};
+test('exactly four built-in providers and one custom slot, with no credential fields in the override',()=>{
+  const {settings,run,requests}=settingsDevice();
+  const state=settings({action:'load'});
+  assert.deepEqual(state.providers.map(p=>p.name),['OpenAI','Anthropic','Gemini','DeepSeek','自定义']);
+  assert.deepEqual(state.controls.filter(c=>c.options.some(o=>o.value.startsWith('custom/'))).map(c=>c.field),
+    ['chatRoute','composeRoute']);
+  const missing=run({options:customChat});
+  assert.equal(missing.calls.length,0);
+  assert.match(missing.fields.content,/自定义/);
+  const saved=settings(customSetup);
+  assert.equal(saved.config.base,endpoint);
+  assert.equal(saved.config.model,customSetup.model);
+  assert(!JSON.stringify(saved).includes(customSetup.key));
+  assert.equal(requests.length,0);
+  assert(!settings({action:'choose',values:{visionRoute:'custom/@local'}}).controls.find(c=>c.field==='visionRoute').selected.startsWith('custom/'));
+  assert.equal(run().calls[0].url,'https://api.openai.com/v1/responses');
+});
+test('custom chat and writing use only their own key, with no attachments or special provider fields',()=>{
+  const {settings,run}=settingsDevice();
+  settings(customSetup);
+  assert(!settings({action:'choose',values:{...customChat,composeRoute:'inherit'}}).error);
+  const result={...ds,model:'org/actual:free'};
+  for(const ua of ['Siri','WritingTools']){
+    const r=run({ua,result});
+    assert.equal(r.calls[0].url,endpoint+'/chat/completions');
+    assert.equal(r.calls[0].headers.Authorization,'Bearer '+customSetup.key);
+    assert.equal(r.request.model,customSetup.model);
+    assert.equal(r.request.thinking,undefined);
+    assert.equal(r.request.messages.at(-1).role,'user');
+    assert.equal(r.fields.content || r.fields.body,'蓝色');
+  }
+  assert.match(run({words:'测试模型',result}).fields.content,/org\/actual:free/);
+  assert.match(run({words:'查看当前模型'}).fields.content,/org\/model-1:fast/);
+  for(const words of [[img],[file],[img,file]]){
+    const blocked=run({words,options:{visionRoute:'inherit',pdfRoute:'inherit'}});
+    assert.equal(blocked.calls.length,0);
+    assert.match(blocked.fields.content,/未发送附件/);
+  }
+  const failed=run({code:302});
+  assert.equal(failed.calls.length,1);
+  assert.match(failed.fields.content,/302/);
+});
+test('custom Responses and account model lists support vendor/model names and preserve prior choices on failure',()=>{
+  const {settings,run,requests}=settingsDevice();
+  settings({...customSetup,api:'responses',model:''});
+  assert.equal(run({options:customChat}).calls.length,0);
+  const refresh={action:'refresh',id:'custom'};
+  const state=settings(refresh,[{data:[{id:'org/a'},{id:'vendor/b:test'},{id:'org/../path'},{id:'x/embedding'},
+    {id:'org/a'},{id:'org/'+customSetup.key},{id:'<span>'}]}]);
+  assert.equal(requests[0].url,endpoint+'/models');
+  assert.equal(requests[0].headers.Authorization,'Bearer '+customSetup.key);
+  assert.equal(requests[0]['auto-redirect'],false);
+  assert.deepEqual(live(state,'custom'),['org/a','vendor/b:test']);
+  assert(!settings({action:'choose',values:{chatRoute:'custom/org/a',composeRoute:'custom/vendor/b:test'}}).error);
+  assert(settings(refresh,[{code:404}]).error);
+  const result={...say('OK'),status:'completed',model:'org/a'};
+  const r=run({result});
+  assert.equal(r.calls[0].url,endpoint+'/responses');
+  assert.equal(r.request.input.at(-1).content,'你好');
+  assert.equal(r.request.model,'org/a');
+  assert.equal(r.request.store,false);
+  assert.equal(r.fields.content,'OK');
+  assert.equal(run({result,ua:'WritingTools'}).request.model,'vendor/b:test');
+  assert.equal(run({words:'测试模型',result:{...result,model:'gpt-6.3-astra'}}).fields.content,'接口返回的模型是 gpt-6.3-astra。');
+});
+test('custom account changes cannot redirect saved credentials, retain model lists, or mix chat history',()=>{
+  const {settings,run,requests}=settingsDevice();
+  settings({action:'saveKey',id:'openai',key:'sk-local-only'});
+  assert(settings({...customSetup,key:'sk-local-only'}).error);
+  const first=settings(customSetup);
+  const next={...customSetup,base:'https://second.example.org:8443/compatible/v1',revision:first.config.revision};
+  for(const key of ['',customSetup.key,'sk-local-only'])assert(settings({...next,key}).error);
+  const options={...customChat,memoryRoute:'last4'};
+  const {session}=run({options,words:'private chat',result:ds});
+  const refresh={action:'refresh',id:'custom'};
+  settings(refresh,[{data:[{id:'vendor/specific'}]}]);
+  settings({action:'choose',values:{composeRoute:'custom/vendor/specific'}});
+  assert.equal(requests[0].url,endpoint+'/models');
+  const second=settings({...next,key:'relay-second-fixture'});
+  assert(second.hasKey && !second.error);
+  assert(!JSON.stringify(second).includes('vendor/specific'));
+  assert(!JSON.stringify(second).includes('relay-second-fixture'));
+  const changed=run({options,session,result:ds});
+  assert.equal(changed.calls[0].url,next.base+'/chat/completions');
+  assert.equal(changed.calls[0].headers.Authorization,'Bearer relay-second-fixture');
+  assert(!JSON.stringify(changed.calls).includes('private chat'));
+  assert(settings({...next,key:'stale-new-key'}).error);
+  assert(!settings({action:'remove',id:'custom'}).hasKey);
+  assert.equal(run({options}).calls.length,0);
+  assert.equal(run().calls[0].headers.Authorization,'Bearer sk-local-only');
+});
+test('malformed bases, model IDs and formats never trigger a custom request',()=>{
+  const {settings,requests}=settingsDevice();
+  for(const base of ['http://test.example.org/v1',endpoint+'?key=x',endpoint+'#query',endpoint+'/../path',
+    'https://user:password@relay.example.org/v1','https://siribridge.invalid/',endpoint+'/chat/completions',
+    'https://relay.example.org:99999','https://relay.example.org/%2Fpath','https://relay.example.org\\@other.example.org']){
+    assert(settings({...customSetup,base}).error,base);
+  }
+  for(const invalid of [{model:'bad?id'},{model:'../model'},{model:'x//y'},{key:'bad\nheader'},{api:'other'}])
+    assert(settings({...customSetup,...invalid}).error);
+  assert.equal(requests.length,0);
+});
+test('custom guided installation starts with local setup, restricts tasks and handles manual model edits',()=>{
+  const template=execFileSync('python3',['-B','-c',
+    "from build_site import OUT,preset,yaml; doc=yaml.safe_load(OUT.read_bytes()); print(yaml.safe_load(preset(doc,'custom','自定义',['compose']))['http']['script'][0]['argument'])"
+  ],{cwd:new URL('.',import.meta.url),encoding:'utf8'}).trim();
+  const options={...customChat,composeRoute:'inherit'};
+  const {settings,run}=settingsDevice(options,template);
+  const initial=settings({action:'load'});
+  assert.deepEqual(initial.providers.map(p=>p.id),['custom']);
+  assert.deepEqual(initial.controls.map(c=>c.field),['chatRoute','composeRoute','memoryRoute']);
+  assert.equal(settings({action:'load',id:'openai'}).status,400);
+  assert.equal(run({template,options}).calls.length,0);
+  const saved=settings(customSetup);
+  const edit=settings({...customSetup,model:'vendor/new-id',key:'',revision:saved.config.revision});
+  assert(!edit.error);
+  const r=run({template,options,ua:'WritingTools',result:ds});
+  assert.equal(r.request.model,'vendor/new-id');
+  assert.equal(r.calls[0].headers.Authorization,'Bearer '+customSetup.key);
+  const echo=run({template,options,result:{choices:[{finish_reason:'stop',message:{content:customSetup.key}}]}});
+  assert(!echo.fields.content.includes(customSetup.key));
 });

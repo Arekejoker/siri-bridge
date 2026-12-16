@@ -1,11 +1,33 @@
-// Routes are fixed. Never copy an incoming header or try a second provider.
+// Built-in endpoints are fixed. Only the custom slot uses a locally saved base URL.
 const PROVIDERS = {
-  openai: {name:'OpenAI'}, deepseek: {name:'DeepSeek'},
-  claude: {name:'Claude'}, gemini: {name:'Gemini'}
+  openai: {name:'OpenAI'}, claude: {name:'Claude',label:'Anthropic'},
+  gemini: {name:'Gemini'}, deepseek: {name:'DeepSeek'}, custom: {name:'自定义'}
 };
 const DEFAULTS=__DEFAULTS__;
 const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
   !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
+// Stash script contexts need not expose the browser URL class. Accept a narrow
+// HTTPS authority and plain path only. Never accept credentials, queries or fragments.
+function customBase(input) {
+  if (typeof input!=='string' || input.length>512) return;
+  const m=/^https:\/\/([a-z0-9.-]+)(?::([0-9]{1,5}))?((?:\/[a-z0-9._~-]+)*)\/?$/i.exec(input.trim());
+  if (!m) return;
+  const host=m[1].toLowerCase(), labels=host.split('.'), path=m[3];
+  if (host.length>253 || labels.length<2 || labels.some(l=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) ||
+      !/^[a-z][a-z0-9-]+$/.test(labels.at(-1)) || /\.(invalid|localhost)$/.test(host) ||
+      (m[2] && (+m[2]<1 || +m[2]>65535)) || path.split('/').some(x=>x==='.' || x==='..') ||
+      /\/(?:chat\/completions|responses|models)$/i.test(path) || /\/(?:sk-|key_|AIza|AQ\.)/i.test(path)) return;
+  return 'https://'+host+(m[2]?':'+m[2]:'')+path;
+}
+function customID(value) {
+  return typeof value==='string' && value.length<=160 &&
+    value.split('/').every(part=>validID(part) && part!=='.' && part!=='..');
+}
+function customAccount() {
+  const account=read('credential.custom');
+  return account && typeof account.key==='string' && account.key && account.base && customBase(account.base)===account.base &&
+    ['chat','responses'].includes(account.api) ? account : null;
+}
 const TASKS=['chat','compose','vision','pdf','image','web','memory'];
 function routeSlot(opts) {
   return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
@@ -16,6 +38,11 @@ function savedRoutes(opts) {
   for (const field of Object.keys(saved)) {
     if (saved[field]?.base!==opts[field]) {
       delete saved[field];
+      changed=true;
+    } else if (saved[field]?.value?.startsWith('custom/') && saved[field].value!=='custom/@local' &&
+        saved[field].revision!==customAccount()?.revision) {
+      // Never submit a model name from a different account or fall back to a built-in provider.
+      saved[field].value='custom/@local';
       changed=true;
     }
   }
@@ -42,6 +69,13 @@ function selectRoute(opts,feature) {
   if (feature==='chat' && opts.chat && opts.provider!==opts.chatRoute.split('/')[0])
     value=opts.provider+'/'+DEFAULTS[opts.provider];
   if (typeof value!=='string') return null;
+  if (value.startsWith('custom/')) {
+    if (opts.guided && opts.guidedProvider!=='custom') return null;
+    const account=customAccount();
+    const model=value==='custom/@local' ? account?.model : value.slice(7);
+    return {id:'custom',name:'自定义',model:model || '',key:account?.key || '',
+      base:account?.base,api:account?.api,revision:account?.revision};
+  }
   const [id,model,...rest]=value.split('/');
   if (rest.length || !Object.prototype.hasOwnProperty.call(PROVIDERS,id) || !validID(model) ||
       (opts.guided && id!==opts.guidedProvider) ||
@@ -50,6 +84,11 @@ function selectRoute(opts,feature) {
   return {id,name:PROVIDERS[id].name,key:read('credential.'+id) || '',model};
 }
 function routeProblem({id,name,key,model},feature) {
+  if (id==='custom') {
+    if (!['chat','compose'].includes(feature)) return '自定义接口仅支持对话和写作，未发送附件。';
+    if (!key || !customID(model)) return '请点 Stash 首页的 SiriBridge 卡片，在「自定义」中保存接口、API Key 和模型 ID。';
+    return;
+  }
   if (!key) return '请点 Stash 首页的 SiriBridge 卡片，填写 '+name+' API Key。也可在 Safari 打开 https://siribridge.invalid/';
   if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
   if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
@@ -99,6 +138,18 @@ function makeRequest(route,{probe,drawing,search,message,prior,media,instruction
     });
   }
   headers.Authorization='Bearer '+key;
+  if (id==='custom') {
+    if (drawing || search || media.length || !route.base || customBase(route.base)!==route.base)
+      throw Error('Invalid custom request');
+    if (route.api==='responses') return packet(route.base+'/responses',{
+      model,store:false,stream:false,max_output_tokens:limit,...(instructions && {instructions}),
+      input:[...prior,{role:'user',content:prompt}]
+    });
+    return packet(route.base+'/chat/completions',{
+      model,stream:false,max_tokens:limit,
+      messages:[...(instructions?[{role:'system',content:instructions}]:[]),...prior,{role:'user',content:prompt}]
+    });
+  }
   if (id==='deepseek') {
     const content=media.length ? [{type:'text',text:prompt},...media.map(p=>({
       type:'image_url',image_url:{url:p.image_url}
@@ -118,7 +169,8 @@ function makeRequest(route,{probe,drawing,search,message,prior,media,instruction
     ...(model==='gpt-6.3-astra' && {reasoning:{effort:'low'}})
   });
 }
-function responseDetails(id,data) {
+function responseDetails(route,data) {
+  const id=route.id==='custom' ? (route.api==='responses'?'openai':'chat') : route.id;
   const result={model:data?.model, text:'',complete:false, partial:false};
   if (!data || data.error) return result;
   if (id==='gemini') {
@@ -131,7 +183,7 @@ function responseDetails(id,data) {
     result.complete=['end_turn','stop_sequence'].includes(data.stop_reason);
     result.partial=data.stop_reason==='max_tokens';
     result.text=data.content?.filter(p=>p.type==='text').map(p=>p.text).join('\n') || '';
-  } else if (id==='deepseek') {
+  } else if (id==='deepseek' || id==='chat') {
     const choice=data.choices?.[0];
     result.complete=choice?.finish_reason==='stop';
     result.partial=choice?.finish_reason==='length';

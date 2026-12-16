@@ -21,6 +21,7 @@ label{font-weight:550;display:block;margin-top:10px}
 #controls .warning{color:var(--red)}#reset{width:100%;margin-top:4px}button:disabled{opacity:.45}#delete{color:var(--red)}
 .action{background:#305bdb;color:#fff;width:100%;margin-top:9px;font-size:15px}
 #privacy{background:var(--bg);border-radius:12px;padding:6px 12px 10px;margin:9px 0}
+#customSummary{overflow-wrap:anywhere}#customFields label{font-size:14px}#customFields input{font-weight:400}
 #privacy strong{color:var(--ink)}#privacy summary{color:var(--accent);cursor:pointer;font-size:13px;padding:4px 0}
 #badge{font-size:13px;color:var(--green)}#notes{padding:0 4px}
 #message:not(:empty){background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--line);position:sticky;top:4px;color:var(--accent);z-index:2}#message.error:not(:empty){color:var(--red)}
@@ -41,7 +42,20 @@ h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--
 <p>密钥以明文保存在本机，未使用系统钥匙串。其他能访问脚本存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p>
 </details>
 </div>
+<p id="customSummary" hidden></p>
 <div id="entry">
+<div id="customFields" hidden>
+<label for="format">接口格式</label>
+<select id="format"><option value="chat">OpenAI · Chat Completions</option><option value="responses">OpenAI · Responses</option></select>
+<label for="base">接口基础地址（Base URL）</label>
+<input id="base" type="url" placeholder="https://你的域名/v1" maxlength="512" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+<p>按服务商说明保留版本路径，不要加 /chat/completions 或 /responses。仅支持 HTTPS 域名。</p>
+<label for="model">模型 ID（可选）</label>
+<input id="model" placeholder="厂商名/模型名" maxlength="160" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+<p>可先留空，保存后点「刷新模型」，在下方选择。无法刷新时在这里手填。自定义接口仅用于对话和写作。</p>
+<label for="key">专用 API Key</label>
+<p>此地址将收到密钥和你交给它的文字。请核对域名，勿使用其他服务商的密钥。</p>
+</div>
 <input id="key" aria-describedby="privacy" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048" aria-label="API 密钥" placeholder="粘贴完整 API Key">
 <p>保存后不再显示完整密钥。</p>
 <button id="saveKey" class="action">保存到本机</button>
@@ -78,6 +92,9 @@ function hints() {
     const provider=current.providers.find(p=>p.id===id);
     const hint=select.parentElement.querySelector('.warning');
     hint.textContent=select.value==='inherit' && first==='off'?'默认对话已关闭，请单独选模型。':
+      (value==='custom/@local' && provider?.hasKey && !current.customModelSet)?
+      '请刷新自定义模型并选择具体型号，或编辑配置手填模型 ID。':
+      (id==='custom' && ['pdfRoute','visionRoute'].includes(select.name))?'自定义接口不接收附件，请另选模型。':
       (select.name==='pdfRoute' && id==='deepseek' || select.name==='visionRoute' && /^deepseek-v4-pro/.test(model))?
       '该模型不支持此功能，请换一个。':provider && !provider.hasKey?'请先在上方保存 '+provider.name+' 密钥。':'';
   }
@@ -87,15 +104,26 @@ function render(state,draft) {
   const name=id=>state.providers.find(p=>p.id===id)?.name || '';
   el('service').replaceChildren(...state.providers.map(p=>new Option(p.name,p.id)));
   el('service').value=state.id;
-  el('name').textContent=name(state.id)+' 密钥';
+  const custom=state.id==='custom';
+  el('name').textContent=custom?'自定义接口':name(state.id)+' 密钥';
+  el('customFields').hidden=!custom;
+  el('format').value=state.config?.api || 'chat';
+  el('base').value=state.config?.base || '';
+  el('model').value=state.config?.model || '';
+  el('key').placeholder=state.config?'同一地址留空可保留原密钥':'粘贴完整 API Key';
+  el('customSummary').hidden=!state.config;
+  el('customSummary').textContent=state.config ?
+    [state.config.base,el('format').selectedOptions[0].textContent,state.config.model || '在下方选择型号'].join(' · '):'';
+  el('saveKey').textContent=custom?'保存自定义接口':'保存到本机';
+  el('delete').textContent=custom?'移除自定义接口':'移除密钥';
   el('badge').style.color=state.hasKey?'var(--green)':'var(--muted)';
   el('badge').textContent=state.hasKey?'已保存':'未设置';
   el('entry').hidden=state.hasKey;
   el('key').value='';
   el('manage').hidden=!state.hasKey;
-  el('replace').textContent='更换密钥';
+  el('replace').textContent=custom?'编辑配置':'更换密钥';
   el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):
-    '内置推荐已就绪。保存密钥后可获取账户可见的型号。';
+    custom?'刷新会请求已保存地址的 /models。':'内置推荐已就绪。保存密钥后可获取账户可见的型号。';
   el('controls').replaceChildren();
   for (const c of state.controls) {
     const label=document.createElement('label'), select=document.createElement('select');
@@ -136,18 +164,25 @@ const choices=()=>Object.fromEntries([...document.querySelectorAll('#controls se
   .map(x=>[x.name,x.value]));
 async function call(action,data={}) {
   if (busy) return;
+  if (current?.config && !el('entry').hidden && !['saveKey','load','remove'].includes(action)) return notify('请先保存或取消编辑自定义接口。',true);
   if (!['saveKey','load'].includes(action) && el('key').value) return notify('请先保存密钥。',true);
   busy=true;
   const id=el('service').value;
   document.querySelectorAll('button,select,input').forEach(x=>x.disabled=true);
-  notify(action==='refresh'?'正在从官方 API 读取模型…':'处理中…');
+  notify(action==='refresh'?'正在读取模型列表…':'处理中…');
   try {
     const res=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
       headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data})});
     if (!res.ok) throw Error();
     const state=await res.json();
     if (state.error) { el('service').value=current?.id || ''; notify(state.error,true); return; }
-    render(state,['choose','reset'].includes(action)?null:choices());
+    const draft=choices();
+    if (action==='remove' || (action==='saveKey' && state.config?.revision!==current?.config?.revision)) {
+      for(const [k,v] of Object.entries(draft)) if(v.startsWith('custom/')) delete draft[k];
+    }
+    render(state,['choose','reset'].includes(action)?null:draft);
+    if(action==='saveKey' && state.config) return notify(state.config.model?
+      '接口已保存。请在下方选择自定义模型并保存。':'接口已保存。请刷新模型，在下方选型号并保存。');
     notify(({reset:'已恢复 Stash 参数。',load:'',saveKey:'密钥已保存。可点「刷新模型」核对列表。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'列表已更新。请选择型号后保存。'})[action]);
   } catch {
     el('service').value=current?.id || '';
@@ -162,11 +197,19 @@ el('service').onchange=()=>{el('key').value='';call('load')};
 el('replace').onclick=()=>{
   el('key').value='';
   el('entry').hidden=!el('entry').hidden;
-  el('replace').textContent=el('entry').hidden?'更换密钥':'取消更换';
+  if (current.config && el('entry').hidden) return render(current,choices());
+  el('replace').textContent=el('entry').hidden?'更换密钥':'取消编辑';
 };
 el('delete').onclick=()=>{if(confirm('移除此服务商的密钥和列表缓存，并清除会话记忆和待确认绘图？'))call('remove')};
 el('saveKey').onclick=()=>{
   const key=el('key').value.trim();
+  if (current.id==='custom') {
+    const base=el('base').value.trim(), api=el('format').value, model=el('model').value.trim();
+    if (!base || (!key && !current.config)) return notify('请填写 HTTPS 基础地址和专用密钥。',true);
+    if (!confirm('请确认自定义服务地址为 '+base+' 。此服务将收到专用密钥和交给它的文字。修改服务或密钥后，所有使用自定义的配置将改用新服务，并清除会话记忆。')) return;
+    el('key').value='';
+    return call('saveKey',{base,api,model,key,revision:current.config?.revision});
+  }
   if (!key) return notify('请先粘贴 API 密钥。',true);
   if (current.hasKey && !confirm('更换密钥会清空本服务商的列表缓存，并清除会话记忆和待确认绘图。继续吗？')) return;
   el('key').value='';

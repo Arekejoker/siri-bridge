@@ -22,7 +22,7 @@
 name: SiriBridge · Stash
 desc: 配置 API Key → https://siribridge.invalid/ 启用后点 Stash 首页的 SiriBridge 卡片。密钥保存在本机，不上传给作者。刷新和调用时会发送给对应服务商。API 单独计费。
 openUrl: https://siribridge.invalid/
-version: 0.1.0-beta.6
+version: 0.1.0-beta.7
 author: 傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm
 category: AI
 arguments-version: 1
@@ -41,18 +41,20 @@ arguments:
       label: OpenAI · GPT-6.2 Sol
     - value: openai/gpt-6.1-terra
       label: OpenAI · GPT-6.1 Terra
-    - value: deepseek/deepseek-flash
-      label: DeepSeek Flash
-    - value: deepseek/deepseek-v4-pro
-      label: DeepSeek V4 Pro
     - value: claude/claude-sonnet-5-5
-      label: Claude Sonnet 5.5
+      label: Anthropic · Claude Sonnet 5.5
     - value: claude/claude-opus-5-5
-      label: Claude Opus 5.5
+      label: Anthropic · Claude Opus 5.5
     - value: gemini/gemini-3.8-flash
       label: Gemini 3.8 Flash
     - value: gemini/gemini-3.1-pro-preview
       label: Gemini 3.1 Pro Preview
+    - value: deepseek/deepseek-flash
+      label: DeepSeek Flash
+    - value: deepseek/deepseek-v4-pro
+      label: DeepSeek V4 Pro
+    - value: custom/@local
+      label: 自定义 · 本机设置
   composeRoute:
     type: select
     title: 写作模型
@@ -69,18 +71,20 @@ arguments:
       label: OpenAI · GPT-6.2 Sol
     - value: openai/gpt-6.1-terra
       label: OpenAI · GPT-6.1 Terra
-    - value: deepseek/deepseek-flash
-      label: DeepSeek Flash
-    - value: deepseek/deepseek-v4-pro
-      label: DeepSeek V4 Pro
     - value: claude/claude-sonnet-5-5
-      label: Claude Sonnet 5.5
+      label: Anthropic · Claude Sonnet 5.5
     - value: claude/claude-opus-5-5
-      label: Claude Opus 5.5
+      label: Anthropic · Claude Opus 5.5
     - value: gemini/gemini-3.8-flash
       label: Gemini 3.8 Flash
     - value: gemini/gemini-3.1-pro-preview
       label: Gemini 3.1 Pro Preview
+    - value: deepseek/deepseek-flash
+      label: DeepSeek Flash
+    - value: deepseek/deepseek-v4-pro
+      label: DeepSeek V4 Pro
+    - value: custom/@local
+      label: 自定义 · 本机设置
   visionRoute:
     type: select
     title: 视觉识别模型
@@ -97,16 +101,16 @@ arguments:
       label: OpenAI · GPT-6.2 Sol
     - value: openai/gpt-6.1-terra
       label: OpenAI · GPT-6.1 Terra
-    - value: deepseek/deepseek-flash
-      label: DeepSeek Flash
     - value: claude/claude-sonnet-5-5
-      label: Claude Sonnet 5.5
+      label: Anthropic · Claude Sonnet 5.5
     - value: claude/claude-opus-5-5
-      label: Claude Opus 5.5
+      label: Anthropic · Claude Opus 5.5
     - value: gemini/gemini-3.8-flash
       label: Gemini 3.8 Flash
     - value: gemini/gemini-3.1-pro-preview
       label: Gemini 3.1 Pro Preview
+    - value: deepseek/deepseek-flash
+      label: DeepSeek Flash
   pdfRoute:
     type: select
     title: PDF 阅读模型
@@ -124,9 +128,9 @@ arguments:
     - value: openai/gpt-6.1-terra
       label: OpenAI · GPT-6.1 Terra
     - value: claude/claude-sonnet-5-5
-      label: Claude Sonnet 5.5
+      label: Anthropic · Claude Sonnet 5.5
     - value: claude/claude-opus-5-5
-      label: Claude Opus 5.5
+      label: Anthropic · Claude Opus 5.5
     - value: gemini/gemini-3.8-flash
       label: Gemini 3.8 Flash
     - value: gemini/gemini-3.1-pro-preview
@@ -668,7 +672,7 @@ script-providers:
       function estimate(rates,model,count) {
         if (!Number.isFinite(count.input+count.output)) return;
         for (const entry of String(rates || '').split(/[,，]/)) {
-          const m=/^\s*([\w.:-]+)\s*=\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(entry);
+          const m=/^\s*([\w.:\/-]+)\s*=\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(entry);
           if (!m || m[1]!==model) continue;
           const cost=(count.input*Number(m[2])+count.output*Number(m[3]))/1e6;
           if (Number.isFinite(cost)) return cost;
@@ -798,14 +802,36 @@ script-providers:
         if (opts.image === true) providers.push('绘图 '+route('image'));
         return providers.join('，')+'。已开启：' + list(true) + '。已关闭：' + list(false) + '。';
       }
-      // Routes are fixed. Never copy an incoming header or try a second provider.
+      // Built-in endpoints are fixed. Only the custom slot uses a locally saved base URL.
       const PROVIDERS = {
-        openai: {name:'OpenAI'}, deepseek: {name:'DeepSeek'},
-        claude: {name:'Claude'}, gemini: {name:'Gemini'}
+        openai: {name:'OpenAI'}, claude: {name:'Claude',label:'Anthropic'},
+        gemini: {name:'Gemini'}, deepseek: {name:'DeepSeek'}, custom: {name:'自定义'}
       };
-      const DEFAULTS={"openai": "gpt-6.3-astra", "deepseek": "deepseek-flash", "claude": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash"};
+      const DEFAULTS={"openai": "gpt-6.3-astra", "claude": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash", "deepseek": "deepseek-flash", "custom": "@local"};
       const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
         !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
+      // Stash script contexts need not expose the browser URL class. Accept a narrow
+      // HTTPS authority and plain path only. Never accept credentials, queries or fragments.
+      function customBase(input) {
+        if (typeof input!=='string' || input.length>512) return;
+        const m=/^https:\/\/([a-z0-9.-]+)(?::([0-9]{1,5}))?((?:\/[a-z0-9._~-]+)*)\/?$/i.exec(input.trim());
+        if (!m) return;
+        const host=m[1].toLowerCase(), labels=host.split('.'), path=m[3];
+        if (host.length>253 || labels.length<2 || labels.some(l=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) ||
+            !/^[a-z][a-z0-9-]+$/.test(labels.at(-1)) || /\.(invalid|localhost)$/.test(host) ||
+            (m[2] && (+m[2]<1 || +m[2]>65535)) || path.split('/').some(x=>x==='.' || x==='..') ||
+            /\/(?:chat\/completions|responses|models)$/i.test(path) || /\/(?:sk-|key_|AIza|AQ\.)/i.test(path)) return;
+        return 'https://'+host+(m[2]?':'+m[2]:'')+path;
+      }
+      function customID(value) {
+        return typeof value==='string' && value.length<=160 &&
+          value.split('/').every(part=>validID(part) && part!=='.' && part!=='..');
+      }
+      function customAccount() {
+        const account=read('credential.custom');
+        return account && typeof account.key==='string' && account.key && account.base && customBase(account.base)===account.base &&
+          ['chat','responses'].includes(account.api) ? account : null;
+      }
       const TASKS=['chat','compose','vision','pdf','image','web','memory'];
       function routeSlot(opts) {
         return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
@@ -816,6 +842,11 @@ script-providers:
         for (const field of Object.keys(saved)) {
           if (saved[field]?.base!==opts[field]) {
             delete saved[field];
+            changed=true;
+          } else if (saved[field]?.value?.startsWith('custom/') && saved[field].value!=='custom/@local' &&
+              saved[field].revision!==customAccount()?.revision) {
+            // Never submit a model name from a different account or fall back to a built-in provider.
+            saved[field].value='custom/@local';
             changed=true;
           }
         }
@@ -842,6 +873,13 @@ script-providers:
         if (feature==='chat' && opts.chat && opts.provider!==opts.chatRoute.split('/')[0])
           value=opts.provider+'/'+DEFAULTS[opts.provider];
         if (typeof value!=='string') return null;
+        if (value.startsWith('custom/')) {
+          if (opts.guided && opts.guidedProvider!=='custom') return null;
+          const account=customAccount();
+          const model=value==='custom/@local' ? account?.model : value.slice(7);
+          return {id:'custom',name:'自定义',model:model || '',key:account?.key || '',
+            base:account?.base,api:account?.api,revision:account?.revision};
+        }
         const [id,model,...rest]=value.split('/');
         if (rest.length || !Object.prototype.hasOwnProperty.call(PROVIDERS,id) || !validID(model) ||
             (opts.guided && id!==opts.guidedProvider) ||
@@ -850,6 +888,11 @@ script-providers:
         return {id,name:PROVIDERS[id].name,key:read('credential.'+id) || '',model};
       }
       function routeProblem({id,name,key,model},feature) {
+        if (id==='custom') {
+          if (!['chat','compose'].includes(feature)) return '自定义接口仅支持对话和写作，未发送附件。';
+          if (!key || !customID(model)) return '请点 Stash 首页的 SiriBridge 卡片，在「自定义」中保存接口、API Key 和模型 ID。';
+          return;
+        }
         if (!key) return '请点 Stash 首页的 SiriBridge 卡片，填写 '+name+' API Key。也可在 Safari 打开 https://siribridge.invalid/';
         if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
         if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
@@ -899,6 +942,18 @@ script-providers:
           });
         }
         headers.Authorization='Bearer '+key;
+        if (id==='custom') {
+          if (drawing || search || media.length || !route.base || customBase(route.base)!==route.base)
+            throw Error('Invalid custom request');
+          if (route.api==='responses') return packet(route.base+'/responses',{
+            model,store:false,stream:false,max_output_tokens:limit,...(instructions && {instructions}),
+            input:[...prior,{role:'user',content:prompt}]
+          });
+          return packet(route.base+'/chat/completions',{
+            model,stream:false,max_tokens:limit,
+            messages:[...(instructions?[{role:'system',content:instructions}]:[]),...prior,{role:'user',content:prompt}]
+          });
+        }
         if (id==='deepseek') {
           const content=media.length ? [{type:'text',text:prompt},...media.map(p=>({
             type:'image_url',image_url:{url:p.image_url}
@@ -918,7 +973,8 @@ script-providers:
           ...(model==='gpt-6.3-astra' && {reasoning:{effort:'low'}})
         });
       }
-      function responseDetails(id,data) {
+      function responseDetails(route,data) {
+        const id=route.id==='custom' ? (route.api==='responses'?'openai':'chat') : route.id;
         const result={model:data?.model, text:'',complete:false, partial:false};
         if (!data || data.error) return result;
         if (id==='gemini') {
@@ -931,7 +987,7 @@ script-providers:
           result.complete=['end_turn','stop_sequence'].includes(data.stop_reason);
           result.partial=data.stop_reason==='max_tokens';
           result.text=data.content?.filter(p=>p.type==='text').map(p=>p.text).join('\n') || '';
-        } else if (id==='deepseek') {
+        } else if (id==='deepseek' || id==='chat') {
           const choice=data.choices?.[0];
           result.complete=choice?.finish_reason==='stop';
           result.partial=choice?.finish_reason==='length';
@@ -963,7 +1019,7 @@ script-providers:
         const m=/^(?:请|帮我)?(?:把对话模型|把模型)?(?:切换到|切换成|换到|换成|切到|切回|换回)([a-z0-9\u4e00-\u9fff]+?)(?:模型)?$/.exec(q);
         if (!m) return;
         const names={openai:'openai',chatgpt:'openai',gpt:'openai',deepseek:'deepseek',深度求索:'deepseek',
-          claude:'claude',克劳德:'claude',gemini:'gemini',双子座:'gemini'};
+          anthropic:'claude',claude:'claude',克劳德:'claude',gemini:'gemini',双子座:'gemini',自定义:'custom'};
         return Object.prototype.hasOwnProperty.call(names,m[1]) ? names[m[1]] : undefined;
       }
       function voiceChoice(opts) {
@@ -1137,7 +1193,7 @@ script-providers:
         }
         if (command === 'features') return answer(enabledFeatures(opts,selected.name));
         if (command === 'current') return answer('当前文字对话配置为 '+selected.name+
-          (validID(selected.model)?' · '+selected.model:'，请检查模型名称')+
+          ((selected.id==='custom'?customID:validID)(selected.model)?' · '+selected.model:'，请检查模型名称')+
           (effective.provider===opts.provider?'。':'（临时切换）。')+'未调用模型。');
         if (command === 'replay') {
           if (opts.image !== true) return answer('绘图已关闭，未读取图片。');
@@ -1151,7 +1207,7 @@ script-providers:
           console.log('SiriBridge 本机测试 ' + code);
           const details=selected ? '对话服务商为 '+selected.name+'。'+(selected.key?'已填写密钥，尚未验证。':'尚未填写密钥。') :
             opts.chat?'请检查默认对话模型。':'文字问答已关闭。';
-          return answer('SiriBridge 已在本机生效，未调用模型。版本 0.1.0-beta.6。'+details+'本次校验码 '+code+'。');
+          return answer('SiriBridge 已在本机生效，未调用模型。版本 0.1.0-beta.7。'+details+'本次校验码 '+code+'。');
         }
         function localIssue(reason) {
           save('status',{feature:'未调用模型',result:reason,at:Date.now()});
@@ -1198,7 +1254,7 @@ script-providers:
         if (issue) return localIssue(issue);
         const model = route.model;
         if (drawing && confirmation===null) return answer(queueDrawing(drawing,route));
-        const channel = route.id + '/' + (isWriting ? 'compose' : isCamera ? 'camera' : 'siri');
+        const channel = route.id + (route.revision ? '/'+route.revision : '') + '/' + (isWriting ? 'compose' : isCamera ? 'camera' : 'siri');
         const keep = opts.memory === true && !drawing && !probe && !search;
         const prior = keep ? recall(session,channel,model).slice(-2*opts.turns) : [];
         const message = query || question || (document ? '请总结这份文档的主要结论。' : '请识别图中主体，简明说明重要细节。');
@@ -1230,8 +1286,11 @@ script-providers:
             if (data?.error || ['failed','cancelled','queued','in_progress'].includes(data?.status)) {
               return fail('接口没有成功完成请求。');
             }
-            const details = responseDetails(route.id,data);
-            if (validID(details.model)) actual = details.model;
+            if (route.id==='custom' && customAccount()?.revision!==route.revision) return fail('自定义配置已变更，已忽略本次回复。');
+            const details = responseDetails(route,data);
+            if (route.id==='custom' && typeof details.text==='string' && details.text.includes(route.key))
+              return fail('自定义服务返回了密钥，已隐藏回复。请更换密钥。');
+            if (route.id==='custom' ? customID(details.model) && !details.model.includes(route.key) : validID(details.model)) actual = details.model;
             const count = counts(route.id,data);
             tokens = count.total;
             const tracked = track(route,feature,count,opts.rates);
@@ -1462,14 +1521,36 @@ script-providers:
     payload: |
       (function () {
       "use strict";
-      // Routes are fixed. Never copy an incoming header or try a second provider.
+      // Built-in endpoints are fixed. Only the custom slot uses a locally saved base URL.
       const PROVIDERS = {
-        openai: {name:'OpenAI'}, deepseek: {name:'DeepSeek'},
-        claude: {name:'Claude'}, gemini: {name:'Gemini'}
+        openai: {name:'OpenAI'}, claude: {name:'Claude',label:'Anthropic'},
+        gemini: {name:'Gemini'}, deepseek: {name:'DeepSeek'}, custom: {name:'自定义'}
       };
-      const DEFAULTS={"openai": "gpt-6.3-astra", "deepseek": "deepseek-flash", "claude": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash"};
+      const DEFAULTS={"openai": "gpt-6.3-astra", "claude": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash", "deepseek": "deepseek-flash", "custom": "@local"};
       const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
         !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
+      // Stash script contexts need not expose the browser URL class. Accept a narrow
+      // HTTPS authority and plain path only. Never accept credentials, queries or fragments.
+      function customBase(input) {
+        if (typeof input!=='string' || input.length>512) return;
+        const m=/^https:\/\/([a-z0-9.-]+)(?::([0-9]{1,5}))?((?:\/[a-z0-9._~-]+)*)\/?$/i.exec(input.trim());
+        if (!m) return;
+        const host=m[1].toLowerCase(), labels=host.split('.'), path=m[3];
+        if (host.length>253 || labels.length<2 || labels.some(l=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) ||
+            !/^[a-z][a-z0-9-]+$/.test(labels.at(-1)) || /\.(invalid|localhost)$/.test(host) ||
+            (m[2] && (+m[2]<1 || +m[2]>65535)) || path.split('/').some(x=>x==='.' || x==='..') ||
+            /\/(?:chat\/completions|responses|models)$/i.test(path) || /\/(?:sk-|key_|AIza|AQ\.)/i.test(path)) return;
+        return 'https://'+host+(m[2]?':'+m[2]:'')+path;
+      }
+      function customID(value) {
+        return typeof value==='string' && value.length<=160 &&
+          value.split('/').every(part=>validID(part) && part!=='.' && part!=='..');
+      }
+      function customAccount() {
+        const account=read('credential.custom');
+        return account && typeof account.key==='string' && account.key && account.base && customBase(account.base)===account.base &&
+          ['chat','responses'].includes(account.api) ? account : null;
+      }
       const TASKS=['chat','compose','vision','pdf','image','web','memory'];
       function routeSlot(opts) {
         return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
@@ -1480,6 +1561,11 @@ script-providers:
         for (const field of Object.keys(saved)) {
           if (saved[field]?.base!==opts[field]) {
             delete saved[field];
+            changed=true;
+          } else if (saved[field]?.value?.startsWith('custom/') && saved[field].value!=='custom/@local' &&
+              saved[field].revision!==customAccount()?.revision) {
+            // Never submit a model name from a different account or fall back to a built-in provider.
+            saved[field].value='custom/@local';
             changed=true;
           }
         }
@@ -1506,6 +1592,13 @@ script-providers:
         if (feature==='chat' && opts.chat && opts.provider!==opts.chatRoute.split('/')[0])
           value=opts.provider+'/'+DEFAULTS[opts.provider];
         if (typeof value!=='string') return null;
+        if (value.startsWith('custom/')) {
+          if (opts.guided && opts.guidedProvider!=='custom') return null;
+          const account=customAccount();
+          const model=value==='custom/@local' ? account?.model : value.slice(7);
+          return {id:'custom',name:'自定义',model:model || '',key:account?.key || '',
+            base:account?.base,api:account?.api,revision:account?.revision};
+        }
         const [id,model,...rest]=value.split('/');
         if (rest.length || !Object.prototype.hasOwnProperty.call(PROVIDERS,id) || !validID(model) ||
             (opts.guided && id!==opts.guidedProvider) ||
@@ -1514,6 +1607,11 @@ script-providers:
         return {id,name:PROVIDERS[id].name,key:read('credential.'+id) || '',model};
       }
       function routeProblem({id,name,key,model},feature) {
+        if (id==='custom') {
+          if (!['chat','compose'].includes(feature)) return '自定义接口仅支持对话和写作，未发送附件。';
+          if (!key || !customID(model)) return '请点 Stash 首页的 SiriBridge 卡片，在「自定义」中保存接口、API Key 和模型 ID。';
+          return;
+        }
         if (!key) return '请点 Stash 首页的 SiriBridge 卡片，填写 '+name+' API Key。也可在 Safari 打开 https://siribridge.invalid/';
         if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
         if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
@@ -1563,6 +1661,18 @@ script-providers:
           });
         }
         headers.Authorization='Bearer '+key;
+        if (id==='custom') {
+          if (drawing || search || media.length || !route.base || customBase(route.base)!==route.base)
+            throw Error('Invalid custom request');
+          if (route.api==='responses') return packet(route.base+'/responses',{
+            model,store:false,stream:false,max_output_tokens:limit,...(instructions && {instructions}),
+            input:[...prior,{role:'user',content:prompt}]
+          });
+          return packet(route.base+'/chat/completions',{
+            model,stream:false,max_tokens:limit,
+            messages:[...(instructions?[{role:'system',content:instructions}]:[]),...prior,{role:'user',content:prompt}]
+          });
+        }
         if (id==='deepseek') {
           const content=media.length ? [{type:'text',text:prompt},...media.map(p=>({
             type:'image_url',image_url:{url:p.image_url}
@@ -1582,7 +1692,8 @@ script-providers:
           ...(model==='gpt-6.3-astra' && {reasoning:{effort:'low'}})
         });
       }
-      function responseDetails(id,data) {
+      function responseDetails(route,data) {
+        const id=route.id==='custom' ? (route.api==='responses'?'openai':'chat') : route.id;
         const result={model:data?.model, text:'',complete:false, partial:false};
         if (!data || data.error) return result;
         if (id==='gemini') {
@@ -1595,7 +1706,7 @@ script-providers:
           result.complete=['end_turn','stop_sequence'].includes(data.stop_reason);
           result.partial=data.stop_reason==='max_tokens';
           result.text=data.content?.filter(p=>p.type==='text').map(p=>p.text).join('\n') || '';
-        } else if (id==='deepseek') {
+        } else if (id==='deepseek' || id==='chat') {
           const choice=data.choices?.[0];
           result.complete=choice?.finish_reason==='stop';
           result.partial=choice?.finish_reason==='length';
@@ -1706,7 +1817,7 @@ script-providers:
       function estimate(rates,model,count) {
         if (!Number.isFinite(count.input+count.output)) return;
         for (const entry of String(rates || '').split(/[,，]/)) {
-          const m=/^\s*([\w.:-]+)\s*=\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(entry);
+          const m=/^\s*([\w.:\/-]+)\s*=\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(entry);
           if (!m || m[1]!==model) continue;
           const cost=(count.input*Number(m[2])+count.output*Number(m[3]))/1e6;
           if (Number.isFinite(cost)) return cost;
@@ -1816,14 +1927,36 @@ script-providers:
             /^\d{4}$/.test(p.code) && validID(p.model)) return p;
         save('pending',null);
       }
-      // Routes are fixed. Never copy an incoming header or try a second provider.
+      // Built-in endpoints are fixed. Only the custom slot uses a locally saved base URL.
       const PROVIDERS = {
-        openai: {name:'OpenAI'}, deepseek: {name:'DeepSeek'},
-        claude: {name:'Claude'}, gemini: {name:'Gemini'}
+        openai: {name:'OpenAI'}, claude: {name:'Claude',label:'Anthropic'},
+        gemini: {name:'Gemini'}, deepseek: {name:'DeepSeek'}, custom: {name:'自定义'}
       };
-      const DEFAULTS={"openai": "gpt-6.3-astra", "deepseek": "deepseek-flash", "claude": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash"};
+      const DEFAULTS={"openai": "gpt-6.3-astra", "claude": "claude-sonnet-5-5", "gemini": "gemini-3.8-flash", "deepseek": "deepseek-flash", "custom": "@local"};
       const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
         !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
+      // Stash script contexts need not expose the browser URL class. Accept a narrow
+      // HTTPS authority and plain path only. Never accept credentials, queries or fragments.
+      function customBase(input) {
+        if (typeof input!=='string' || input.length>512) return;
+        const m=/^https:\/\/([a-z0-9.-]+)(?::([0-9]{1,5}))?((?:\/[a-z0-9._~-]+)*)\/?$/i.exec(input.trim());
+        if (!m) return;
+        const host=m[1].toLowerCase(), labels=host.split('.'), path=m[3];
+        if (host.length>253 || labels.length<2 || labels.some(l=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) ||
+            !/^[a-z][a-z0-9-]+$/.test(labels.at(-1)) || /\.(invalid|localhost)$/.test(host) ||
+            (m[2] && (+m[2]<1 || +m[2]>65535)) || path.split('/').some(x=>x==='.' || x==='..') ||
+            /\/(?:chat\/completions|responses|models)$/i.test(path) || /\/(?:sk-|key_|AIza|AQ\.)/i.test(path)) return;
+        return 'https://'+host+(m[2]?':'+m[2]:'')+path;
+      }
+      function customID(value) {
+        return typeof value==='string' && value.length<=160 &&
+          value.split('/').every(part=>validID(part) && part!=='.' && part!=='..');
+      }
+      function customAccount() {
+        const account=read('credential.custom');
+        return account && typeof account.key==='string' && account.key && account.base && customBase(account.base)===account.base &&
+          ['chat','responses'].includes(account.api) ? account : null;
+      }
       const TASKS=['chat','compose','vision','pdf','image','web','memory'];
       function routeSlot(opts) {
         return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
@@ -1834,6 +1967,11 @@ script-providers:
         for (const field of Object.keys(saved)) {
           if (saved[field]?.base!==opts[field]) {
             delete saved[field];
+            changed=true;
+          } else if (saved[field]?.value?.startsWith('custom/') && saved[field].value!=='custom/@local' &&
+              saved[field].revision!==customAccount()?.revision) {
+            // Never submit a model name from a different account or fall back to a built-in provider.
+            saved[field].value='custom/@local';
             changed=true;
           }
         }
@@ -1860,6 +1998,13 @@ script-providers:
         if (feature==='chat' && opts.chat && opts.provider!==opts.chatRoute.split('/')[0])
           value=opts.provider+'/'+DEFAULTS[opts.provider];
         if (typeof value!=='string') return null;
+        if (value.startsWith('custom/')) {
+          if (opts.guided && opts.guidedProvider!=='custom') return null;
+          const account=customAccount();
+          const model=value==='custom/@local' ? account?.model : value.slice(7);
+          return {id:'custom',name:'自定义',model:model || '',key:account?.key || '',
+            base:account?.base,api:account?.api,revision:account?.revision};
+        }
         const [id,model,...rest]=value.split('/');
         if (rest.length || !Object.prototype.hasOwnProperty.call(PROVIDERS,id) || !validID(model) ||
             (opts.guided && id!==opts.guidedProvider) ||
@@ -1868,6 +2013,11 @@ script-providers:
         return {id,name:PROVIDERS[id].name,key:read('credential.'+id) || '',model};
       }
       function routeProblem({id,name,key,model},feature) {
+        if (id==='custom') {
+          if (!['chat','compose'].includes(feature)) return '自定义接口仅支持对话和写作，未发送附件。';
+          if (!key || !customID(model)) return '请点 Stash 首页的 SiriBridge 卡片，在「自定义」中保存接口、API Key 和模型 ID。';
+          return;
+        }
         if (!key) return '请点 Stash 首页的 SiriBridge 卡片，填写 '+name+' API Key。也可在 Safari 打开 https://siribridge.invalid/';
         if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
         if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
@@ -1917,6 +2067,18 @@ script-providers:
           });
         }
         headers.Authorization='Bearer '+key;
+        if (id==='custom') {
+          if (drawing || search || media.length || !route.base || customBase(route.base)!==route.base)
+            throw Error('Invalid custom request');
+          if (route.api==='responses') return packet(route.base+'/responses',{
+            model,store:false,stream:false,max_output_tokens:limit,...(instructions && {instructions}),
+            input:[...prior,{role:'user',content:prompt}]
+          });
+          return packet(route.base+'/chat/completions',{
+            model,stream:false,max_tokens:limit,
+            messages:[...(instructions?[{role:'system',content:instructions}]:[]),...prior,{role:'user',content:prompt}]
+          });
+        }
         if (id==='deepseek') {
           const content=media.length ? [{type:'text',text:prompt},...media.map(p=>({
             type:'image_url',image_url:{url:p.image_url}
@@ -1936,7 +2098,8 @@ script-providers:
           ...(model==='gpt-6.3-astra' && {reasoning:{effort:'low'}})
         });
       }
-      function responseDetails(id,data) {
+      function responseDetails(route,data) {
+        const id=route.id==='custom' ? (route.api==='responses'?'openai':'chat') : route.id;
         const result={model:data?.model, text:'',complete:false, partial:false};
         if (!data || data.error) return result;
         if (id==='gemini') {
@@ -1949,7 +2112,7 @@ script-providers:
           result.complete=['end_turn','stop_sequence'].includes(data.stop_reason);
           result.partial=data.stop_reason==='max_tokens';
           result.text=data.content?.filter(p=>p.type==='text').map(p=>p.text).join('\n') || '';
-        } else if (id==='deepseek') {
+        } else if (id==='deepseek' || id==='chat') {
           const choice=data.choices?.[0];
           result.complete=choice?.finish_reason==='stop';
           result.partial=choice?.finish_reason==='length';
@@ -1971,9 +2134,10 @@ script-providers:
           if (!part.thought && /^image\/(jpeg|png|webp)$/.test(item?.mimeType || item?.mime_type)) return item.data;
         }
       }
-      // Only authenticated requests to the selected provider. No arbitrary endpoints or redirects.
-      const PICKS={"chatRoute": {"type": "select", "title": "默认对话模型", "description": "选择模型即启用，关闭后普通问答交回系统。语音切换仅影响文字问答。", "default": "openai/gpt-6.3-astra", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro"}, {"value": "claude/claude-sonnet-5-5", "label": "Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}]}, "composeRoute": {"type": "select", "title": "写作模型", "description": "发送创作要求和选中文字。带附件时使用对应的识图或 PDF 模型。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro"}, {"value": "claude/claude-sonnet-5-5", "label": "Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}]}, "visionRoute": {"type": "select", "title": "视觉识别模型", "description": "发送本次附带的照片或截图。不会主动截屏。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "claude/claude-sonnet-5-5", "label": "Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}]}, "pdfRoute": {"type": "select", "title": "PDF 阅读模型", "description": "实验功能。仅发送随请求附带的小型 PDF。DeepSeek 暂不支持。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}]}, "imageRoute": {"type": "select", "title": "绘图模型", "description": "单独计费。主题暂存 60 秒，确认后才生成。图片缓存 10 分钟。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-image-2.5-flare", "label": "OpenAI · GPT Image 2.5 Flare"}, {"value": "openai/gpt-image-2.5-sunburst", "label": "OpenAI · GPT Image 2.5 Sunburst"}, {"value": "gemini/gemini-3.1-flash-image", "label": "Gemini · Nano Banana 2"}, {"value": "gemini/gemini-3-pro-image", "label": "Gemini · Nano Banana Pro"}, {"value": "gemini/gemini-3.1-flash-lite-image", "label": "Gemini · Nano Banana 2 Lite"}, {"value": "gemini/gemini-2.5-flash-image", "label": "Gemini · Nano Banana"}]}, "webRoute": {"type": "select", "title": "联网搜索", "description": "仅 OpenAI，可能另计费。说「让千问联网搜索……」，只发送本次问题。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}]}, "memoryRoute": {"type": "select", "title": "对话记忆", "description": "文字明文保存在本机，闲置 10 分钟失效。说「让千问清除插件记录」可清除。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "last1", "label": "最近 1 轮"}, {"value": "last2", "label": "最近 2 轮"}, {"value": "last4", "label": "最近 4 轮"}]}};
+      // Only authenticated requests to the selected provider. Custom URLs come from local settings only. Never follow redirects.
+      const PICKS={"chatRoute": {"type": "select", "title": "默认对话模型", "description": "选择模型即启用，关闭后普通问答交回系统。语音切换仅影响文字问答。", "default": "openai/gpt-6.3-astra", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro"}, {"value": "custom/@local", "label": "自定义 · 本机设置"}]}, "composeRoute": {"type": "select", "title": "写作模型", "description": "发送创作要求和选中文字。带附件时使用对应的识图或 PDF 模型。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro"}, {"value": "custom/@local", "label": "自定义 · 本机设置"}]}, "visionRoute": {"type": "select", "title": "视觉识别模型", "description": "发送本次附带的照片或截图。不会主动截屏。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}]}, "pdfRoute": {"type": "select", "title": "PDF 阅读模型", "description": "实验功能。仅发送随请求附带的小型 PDF。DeepSeek 暂不支持。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}]}, "imageRoute": {"type": "select", "title": "绘图模型", "description": "单独计费。主题暂存 60 秒，确认后才生成。图片缓存 10 分钟。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-image-2.5-flare", "label": "OpenAI · GPT Image 2.5 Flare"}, {"value": "openai/gpt-image-2.5-sunburst", "label": "OpenAI · GPT Image 2.5 Sunburst"}, {"value": "gemini/gemini-3.1-flash-image", "label": "Gemini · Nano Banana 2"}, {"value": "gemini/gemini-3-pro-image", "label": "Gemini · Nano Banana Pro"}, {"value": "gemini/gemini-3.1-flash-lite-image", "label": "Gemini · Nano Banana 2 Lite"}, {"value": "gemini/gemini-2.5-flash-image", "label": "Gemini · Nano Banana"}]}, "webRoute": {"type": "select", "title": "联网搜索", "description": "仅 OpenAI，可能另计费。说「让千问联网搜索……」，只发送本次问题。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}]}, "memoryRoute": {"type": "select", "title": "对话记忆", "description": "文字明文保存在本机，闲置 10 分钟失效。说「让千问清除插件记录」可清除。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "last1", "label": "最近 1 轮"}, {"value": "last2", "label": "最近 2 轮"}, {"value": "last4", "label": "最近 4 轮"}]}};
       function category(id,model) {
+        if (id==='custom') return customID(model) && !/embed|rerank|tts|whisper|gpt-image|moderation/i.test(model) ? 'chat' : undefined;
         if (!validID(model)) return;
         if (id==='gemini') {
           if (!/^gemini-[a-z0-9._-]+$/.test(model)) return;
@@ -1987,7 +2151,7 @@ script-providers:
         if (id==='claude' && /^claude-/.test(model)) return 'chat';
         if (id==='deepseek' && /^deepseek-/.test(model) && !/embed/.test(model)) return 'chat';
       }
-      function listingRequest(id,key,cursor) {
+      function listingRequest(id,key,cursor,account) {
         const headers={Accept:'application/json'};
         let url;
         if (id==='gemini') {
@@ -2000,18 +2164,18 @@ script-providers:
           url='https://api.anthropic.com/v1/models?limit=100'+(cursor?'&after_id='+encodeURIComponent(cursor):'');
         } else {
           headers.Authorization='Bearer '+key;
-          url=id==='openai'?'https://api.openai.com/v1/models':'https://api.deepseek.com/models';
+          url=id==='custom'?account.base+'/models':id==='openai'?'https://api.openai.com/v1/models':'https://api.deepseek.com/models';
         }
         return {url,headers,timeout:7,'auto-redirect':false};
       }
-      function refreshModels(id,key,finish) {
+      function refreshModels(id,key,finish,account) {
         const seen=new Set(), sets={chat:new Set(),image:new Set()};
-        const error='没有取得完整模型列表，已保留上次选择。';
+        const error=account?'读取列表失败，原选择已保留。可在编辑配置中手填模型 ID。':'没有取得完整模型列表，已保留上次选择。';
         function page(cursor) {
           if (seen.has(cursor) || seen.size>=5) return finish(error);
           seen.add(cursor);
           try {
-            $httpClient.get(listingRequest(id,key,cursor),(err,res,raw)=>{
+            $httpClient.get(listingRequest(id,key,cursor,account),(err,res,raw)=>{
               const status=Number(res?.status ?? res?.statusCode);
               if (err || status!==200) return finish(status===401 || status===403 ?
                 '请检查这家服务商的密钥和读取模型列表的权限。' : error);
@@ -2026,11 +2190,12 @@ script-providers:
                   const group=category(id,model);
                   if (group && !model.includes(key)) sets[group].add(model);
                 }
+                if (account && data.has_more) return finish(error);
                 const next=id==='gemini'?data.nextPageToken:id==='claude' && data.has_more?data.last_id:null;
                 if (next && typeof next==='string' && next.length<=4096) return page(next);
                 if (next || (id==='claude' && data.has_more) || (!sets.chat.size && !sets.image.size)) return finish(error);
-                if (read('credential.'+id)!==key) return finish('密钥已更换，请重新刷新。');
-                const catalog={at:Date.now(),chat:[...sets.chat].sort(),image:[...sets.image].sort()};
+                if (account ? customAccount()?.revision!==account.revision : read('credential.'+id)!==key) return finish('密钥已更换，请重新刷新。');
+                const catalog={at:Date.now(),revision:account?.revision,chat:[...sets.chat].sort(),image:[...sets.image].sort()};
                 if (!save('models.'+id,catalog)) return finish('列表保存失败。');
                 finish();
               } catch { finish(error); }
@@ -2049,7 +2214,7 @@ script-providers:
           body:html?value:JSON.stringify(value)}});
       }
       function settings() {
-        if ($request.url===ORIGIN+'/' && $request.method==='GET') return respond("<!doctype html>\n<html lang=\"zh-CN\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<title>SiriBridge · 本机设置</title>\n<style>\n:root{color-scheme:light dark;--bg:#f2f5fb;--card:white;--ink:#172039;--muted:#56627a;--line:#dfe5ee;--accent:#2454ca;--green:#19744a;--red:#be3345}\n@media(prefers-color-scheme:dark){:root{--bg:#0d1220;--card:#191f30;--ink:#f6faff;--muted:#adbad2;--line:#313b52;--accent:#96baff;--green:#65ddb0;--red:#ff9f9d}}\n[hidden]{display:none!important}*{box-sizing:border-box}body{font:15px/1.55 -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;margin:0;background:var(--bg);color:var(--ink)}\nmain{padding:26px 16px 52px;margin:auto;max-width:535px}\nheader,.flex{display:flex;justify-content:space-between;align-items:center;gap:8px}\nheader{margin:0 3px 20px}h1{font-size:25px;margin:0;letter-spacing:-.9px}small,p{font-size:13px;color:var(--muted);margin:6px 0}header small{color:var(--accent);font-weight:600}\nsection{border-radius:19px;background:var(--card);border:1px solid var(--line);padding:17px;margin:13px 0}\nbutton,input,select{border:0;font:inherit;color:inherit;border-radius:11px;min-height:44px}\nbutton,select{cursor:pointer}input,select{font-size:16px;background:var(--bg);border:1px solid var(--line);padding:11px;width:100%;margin:6px 0}\nbutton{color:var(--accent);font-size:14px;background:transparent;font-weight:600;padding:0 3px}\nlabel{font-weight:550;display:block;margin-top:10px}\n#controls label{border-top:1px solid var(--line);padding:12px 0 3px}\n#controls small{display:block;margin:0;font-weight:400}\n#controls select{font-weight:400;max-width:100%;text-overflow:ellipsis}\n#controls .warning{color:var(--red)}#reset{width:100%;margin-top:4px}button:disabled{opacity:.45}#delete{color:var(--red)}\n.action{background:#305bdb;color:#fff;width:100%;margin-top:9px;font-size:15px}\n#privacy{background:var(--bg);border-radius:12px;padding:6px 12px 10px;margin:9px 0}\n#privacy strong{color:var(--ink)}#privacy summary{color:var(--accent);cursor:pointer;font-size:13px;padding:4px 0}\n#badge{font-size:13px;color:var(--green)}#notes{padding:0 4px}\n#message:not(:empty){background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--line);position:sticky;top:4px;color:var(--accent);z-index:2}#message.error:not(:empty){color:var(--red)}\nh2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--line);font-size:12px;border-radius:30px;padding:5px 11px;color:var(--muted)}\n</style>\n<main>\n<header><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div><span id=\"tag\">Stash</span></header>\n<p id=\"message\" role=\"status\">正在读取本机设置…</p>\n<div id=\"panel\" hidden>\n<section>\n<label for=\"service\" style=\"margin:0\">密钥管理</label><select id=\"service\"></select>\n<p>下方每项功能可单独选择模型。</p>\n<div class=\"flex\"><h2 id=\"name\">API 密钥</h2><span id=\"badge\"></span></div>\n<div id=\"privacy\">\n<p><strong>本机设置</strong> · 密钥保存在这台设备的 Stash 脚本存储中，不上传给插件作者或下载站。</p>\n<p>刷新模型或调用 API 时，插件会把密钥发给对应的模型服务商用于验证。</p>\n<details><summary>密钥如何保存？</summary>\n<p>密钥以明文保存在本机，未使用系统钥匙串。其他能访问脚本存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p>\n</details>\n</div>\n<div id=\"entry\">\n<input id=\"key\" aria-describedby=\"privacy\" type=\"password\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"2048\" aria-label=\"API 密钥\" placeholder=\"粘贴完整 API Key\">\n<p>保存后不再显示完整密钥。</p>\n<button id=\"saveKey\" class=\"action\">保存到本机</button>\n</div>\n<div class=\"flex\" id=\"manage\"><button id=\"replace\">更换密钥</button><button id=\"delete\">移除密钥</button></div>\n<div class=\"flex\"><small id=\"time\"></small><button id=\"refresh\" style=\"flex-shrink:0\">↻ 刷新模型</button></div>\n</section>\n<section id=\"models\">\n<h2>功能与模型</h2>\n<p>选模型即开启，选「关闭」就停用。跟随默认模型的功能会随对话设置一起变更。</p>\n<div id=\"controls\"></div>\n<p>保存后下次请求生效。修改 Stash 中某项参数会取代这里对该项的选择。</p>\n<button id=\"choose\" class=\"action\">保存模型选择</button>\n<button id=\"reset\">恢复 Stash 参数</button>\n</section>\n<div id=\"notes\"><b>试一句「让千问测试插件」</b>\n<p>查看校验码不调用模型。再说「让千问测试模型」可验证权限，可能产生费用。</p>\n<p>刷新只更新列表，具体权限以调用结果为准。简明版如需跨服务商选择，请改用完整版。</p></div>\n</div>\n</main>\n<script>\n'use strict';\nconst el=id=>document.getElementById(id);\nlet current,busy=false;\nfunction notify(text,bad=false) {\n  el('message').textContent=text;\n  el('message').classList.toggle('error',bad);\n}\nfunction hints() {\n  const first=el('controls').querySelector('[name=chatRoute]').value;\n  for (const select of el('controls').querySelectorAll('select')) {\n    const value=select.value==='inherit'?first:select.value;\n    const [id,model]=value.split('/');\n    const provider=current.providers.find(p=>p.id===id);\n    const hint=select.parentElement.querySelector('.warning');\n    hint.textContent=select.value==='inherit' && first==='off'?'默认对话已关闭，请单独选模型。':\n      (select.name==='pdfRoute' && id==='deepseek' || select.name==='visionRoute' && /^deepseek-v4-pro/.test(model))?\n      '该模型不支持此功能，请换一个。':provider && !provider.hasKey?'请先在上方保存 '+provider.name+' 密钥。':'';\n  }\n}\nfunction render(state,draft) {\n  current=state;\n  const name=id=>state.providers.find(p=>p.id===id)?.name || '';\n  el('service').replaceChildren(...state.providers.map(p=>new Option(p.name,p.id)));\n  el('service').value=state.id;\n  el('name').textContent=name(state.id)+' 密钥';\n  el('badge').style.color=state.hasKey?'var(--green)':'var(--muted)';\n  el('badge').textContent=state.hasKey?'已保存':'未设置';\n  el('entry').hidden=state.hasKey;\n  el('key').value='';\n  el('manage').hidden=!state.hasKey;\n  el('replace').textContent='更换密钥';\n  el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):\n    '内置推荐已就绪。保存密钥后可获取账户可见的型号。';\n  el('controls').replaceChildren();\n  for (const c of state.controls) {\n    const label=document.createElement('label'), select=document.createElement('select');\n    label.textContent=c.title;\n    select.name=c.field;\n    const live=c.options.some(o=>o.live);\n    const groups=new Map();\n    for (const o of c.options) {\n      const option=new Option(o.label,o.value);\n      if (!live || !o.value.includes('/')) { select.add(option); continue; }\n      const title=o.live?'接口返回':'内置与已选';\n      if (!groups.has(title)) {\n        const group=document.createElement('optgroup');\n        group.label=title;\n        groups.set(title,group);\n      }\n      groups.get(title).append(option);\n    }\n    for (const title of ['接口返回','内置与已选']) {\n      if (groups.has(title)) select.append(groups.get(title));\n    }\n    const value=draft?.[c.field] ?? c.selected;\n    select.value=c.options.some(o=>o.value===value)?value:c.selected;\n    select.onchange=hints;\n    const help=document.createElement('small'), warn=document.createElement('small');\n    help.textContent=c.description;\n    warn.className='warning';\n    label.append(select,help,warn);\n    el('controls').append(label);\n  }\n  hints();\n  el('reset').hidden=!state.controls.some(c=>c.selected!==c.base);\n  el('panel').hidden=false;\n}\n// Only send edited rows. A native change to an untouched task must survive an open tab.\nconst choices=()=>Object.fromEntries([...document.querySelectorAll('#controls select')]\n  .filter(x=>current.controls.find(c=>c.field===x.name)?.selected!==x.value)\n  .map(x=>[x.name,x.value]));\nasync function call(action,data={}) {\n  if (busy) return;\n  if (!['saveKey','load'].includes(action) && el('key').value) return notify('请先保存密钥。',true);\n  busy=true;\n  const id=el('service').value;\n  document.querySelectorAll('button,select,input').forEach(x=>x.disabled=true);\n  notify(action==='refresh'?'正在从官方 API 读取模型…':'处理中…');\n  try {\n    const res=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',\n      headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data})});\n    if (!res.ok) throw Error();\n    const state=await res.json();\n    if (state.error) { el('service').value=current?.id || ''; notify(state.error,true); return; }\n    render(state,['choose','reset'].includes(action)?null:choices());\n    notify(({reset:'已恢复 Stash 参数。',load:'',saveKey:'密钥已保存。可点「刷新模型」核对列表。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'列表已更新。请选择型号后保存。'})[action]);\n  } catch {\n    el('service').value=current?.id || '';\n    notify('无法读取本机设置。检查 Stash 连接和覆写版本后重新打开此页。',true);\n  } finally {\n    busy=false;\n    document.querySelectorAll('button,select,input').forEach(x=>x.disabled=false);\n    el('refresh').disabled=!current?.hasKey;\n  }\n}\nel('service').onchange=()=>{el('key').value='';call('load')};\nel('replace').onclick=()=>{\n  el('key').value='';\n  el('entry').hidden=!el('entry').hidden;\n  el('replace').textContent=el('entry').hidden?'更换密钥':'取消更换';\n};\nel('delete').onclick=()=>{if(confirm('移除此服务商的密钥和列表缓存，并清除会话记忆和待确认绘图？'))call('remove')};\nel('saveKey').onclick=()=>{\n  const key=el('key').value.trim();\n  if (!key) return notify('请先粘贴 API 密钥。',true);\n  if (current.hasKey && !confirm('更换密钥会清空本服务商的列表缓存，并清除会话记忆和待确认绘图。继续吗？')) return;\n  el('key').value='';\n  call('saveKey',{key});\n};\nel('choose').onclick=()=>call('choose',{values:choices()});\nel('reset').onclick=()=>{if(confirm('恢复本覆写的 Stash 参数？密钥会保留。'))call('reset')};\nel('refresh').onclick=()=>call('refresh');\nwindow.addEventListener('pagehide',()=>{el('key').value=''});\ncall('load');\n</script></html>",200,true);
+        if ($request.url===ORIGIN+'/' && $request.method==='GET') return respond("<!doctype html>\n<html lang=\"zh-CN\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<title>SiriBridge · 本机设置</title>\n<style>\n:root{color-scheme:light dark;--bg:#f2f5fb;--card:white;--ink:#172039;--muted:#56627a;--line:#dfe5ee;--accent:#2454ca;--green:#19744a;--red:#be3345}\n@media(prefers-color-scheme:dark){:root{--bg:#0d1220;--card:#191f30;--ink:#f6faff;--muted:#adbad2;--line:#313b52;--accent:#96baff;--green:#65ddb0;--red:#ff9f9d}}\n[hidden]{display:none!important}*{box-sizing:border-box}body{font:15px/1.55 -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;margin:0;background:var(--bg);color:var(--ink)}\nmain{padding:26px 16px 52px;margin:auto;max-width:535px}\nheader,.flex{display:flex;justify-content:space-between;align-items:center;gap:8px}\nheader{margin:0 3px 20px}h1{font-size:25px;margin:0;letter-spacing:-.9px}small,p{font-size:13px;color:var(--muted);margin:6px 0}header small{color:var(--accent);font-weight:600}\nsection{border-radius:19px;background:var(--card);border:1px solid var(--line);padding:17px;margin:13px 0}\nbutton,input,select{border:0;font:inherit;color:inherit;border-radius:11px;min-height:44px}\nbutton,select{cursor:pointer}input,select{font-size:16px;background:var(--bg);border:1px solid var(--line);padding:11px;width:100%;margin:6px 0}\nbutton{color:var(--accent);font-size:14px;background:transparent;font-weight:600;padding:0 3px}\nlabel{font-weight:550;display:block;margin-top:10px}\n#controls label{border-top:1px solid var(--line);padding:12px 0 3px}\n#controls small{display:block;margin:0;font-weight:400}\n#controls select{font-weight:400;max-width:100%;text-overflow:ellipsis}\n#controls .warning{color:var(--red)}#reset{width:100%;margin-top:4px}button:disabled{opacity:.45}#delete{color:var(--red)}\n.action{background:#305bdb;color:#fff;width:100%;margin-top:9px;font-size:15px}\n#privacy{background:var(--bg);border-radius:12px;padding:6px 12px 10px;margin:9px 0}\n#customSummary{overflow-wrap:anywhere}#customFields label{font-size:14px}#customFields input{font-weight:400}\n#privacy strong{color:var(--ink)}#privacy summary{color:var(--accent);cursor:pointer;font-size:13px;padding:4px 0}\n#badge{font-size:13px;color:var(--green)}#notes{padding:0 4px}\n#message:not(:empty){background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--line);position:sticky;top:4px;color:var(--accent);z-index:2}#message.error:not(:empty){color:var(--red)}\nh2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--line);font-size:12px;border-radius:30px;padding:5px 11px;color:var(--muted)}\n</style>\n<main>\n<header><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div><span id=\"tag\">Stash</span></header>\n<p id=\"message\" role=\"status\">正在读取本机设置…</p>\n<div id=\"panel\" hidden>\n<section>\n<label for=\"service\" style=\"margin:0\">密钥管理</label><select id=\"service\"></select>\n<p>下方每项功能可单独选择模型。</p>\n<div class=\"flex\"><h2 id=\"name\">API 密钥</h2><span id=\"badge\"></span></div>\n<div id=\"privacy\">\n<p><strong>本机设置</strong> · 密钥保存在这台设备的 Stash 脚本存储中，不上传给插件作者或下载站。</p>\n<p>刷新模型或调用 API 时，插件会把密钥发给对应的模型服务商用于验证。</p>\n<details><summary>密钥如何保存？</summary>\n<p>密钥以明文保存在本机，未使用系统钥匙串。其他能访问脚本存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p>\n</details>\n</div>\n<p id=\"customSummary\" hidden></p>\n<div id=\"entry\">\n<div id=\"customFields\" hidden>\n<label for=\"format\">接口格式</label>\n<select id=\"format\"><option value=\"chat\">OpenAI · Chat Completions</option><option value=\"responses\">OpenAI · Responses</option></select>\n<label for=\"base\">接口基础地址（Base URL）</label>\n<input id=\"base\" type=\"url\" placeholder=\"https://你的域名/v1\" maxlength=\"512\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\">\n<p>按服务商说明保留版本路径，不要加 /chat/completions 或 /responses。仅支持 HTTPS 域名。</p>\n<label for=\"model\">模型 ID（可选）</label>\n<input id=\"model\" placeholder=\"厂商名/模型名\" maxlength=\"160\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\">\n<p>可先留空，保存后点「刷新模型」，在下方选择。无法刷新时在这里手填。自定义接口仅用于对话和写作。</p>\n<label for=\"key\">专用 API Key</label>\n<p>此地址将收到密钥和你交给它的文字。请核对域名，勿使用其他服务商的密钥。</p>\n</div>\n<input id=\"key\" aria-describedby=\"privacy\" type=\"password\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"2048\" aria-label=\"API 密钥\" placeholder=\"粘贴完整 API Key\">\n<p>保存后不再显示完整密钥。</p>\n<button id=\"saveKey\" class=\"action\">保存到本机</button>\n</div>\n<div class=\"flex\" id=\"manage\"><button id=\"replace\">更换密钥</button><button id=\"delete\">移除密钥</button></div>\n<div class=\"flex\"><small id=\"time\"></small><button id=\"refresh\" style=\"flex-shrink:0\">↻ 刷新模型</button></div>\n</section>\n<section id=\"models\">\n<h2>功能与模型</h2>\n<p>选模型即开启，选「关闭」就停用。跟随默认模型的功能会随对话设置一起变更。</p>\n<div id=\"controls\"></div>\n<p>保存后下次请求生效。修改 Stash 中某项参数会取代这里对该项的选择。</p>\n<button id=\"choose\" class=\"action\">保存模型选择</button>\n<button id=\"reset\">恢复 Stash 参数</button>\n</section>\n<div id=\"notes\"><b>试一句「让千问测试插件」</b>\n<p>查看校验码不调用模型。再说「让千问测试模型」可验证权限，可能产生费用。</p>\n<p>刷新只更新列表，具体权限以调用结果为准。简明版如需跨服务商选择，请改用完整版。</p></div>\n</div>\n</main>\n<script>\n'use strict';\nconst el=id=>document.getElementById(id);\nlet current,busy=false;\nfunction notify(text,bad=false) {\n  el('message').textContent=text;\n  el('message').classList.toggle('error',bad);\n}\nfunction hints() {\n  const first=el('controls').querySelector('[name=chatRoute]').value;\n  for (const select of el('controls').querySelectorAll('select')) {\n    const value=select.value==='inherit'?first:select.value;\n    const [id,model]=value.split('/');\n    const provider=current.providers.find(p=>p.id===id);\n    const hint=select.parentElement.querySelector('.warning');\n    hint.textContent=select.value==='inherit' && first==='off'?'默认对话已关闭，请单独选模型。':\n      (value==='custom/@local' && provider?.hasKey && !current.customModelSet)?\n      '请刷新自定义模型并选择具体型号，或编辑配置手填模型 ID。':\n      (id==='custom' && ['pdfRoute','visionRoute'].includes(select.name))?'自定义接口不接收附件，请另选模型。':\n      (select.name==='pdfRoute' && id==='deepseek' || select.name==='visionRoute' && /^deepseek-v4-pro/.test(model))?\n      '该模型不支持此功能，请换一个。':provider && !provider.hasKey?'请先在上方保存 '+provider.name+' 密钥。':'';\n  }\n}\nfunction render(state,draft) {\n  current=state;\n  const name=id=>state.providers.find(p=>p.id===id)?.name || '';\n  el('service').replaceChildren(...state.providers.map(p=>new Option(p.name,p.id)));\n  el('service').value=state.id;\n  const custom=state.id==='custom';\n  el('name').textContent=custom?'自定义接口':name(state.id)+' 密钥';\n  el('customFields').hidden=!custom;\n  el('format').value=state.config?.api || 'chat';\n  el('base').value=state.config?.base || '';\n  el('model').value=state.config?.model || '';\n  el('key').placeholder=state.config?'同一地址留空可保留原密钥':'粘贴完整 API Key';\n  el('customSummary').hidden=!state.config;\n  el('customSummary').textContent=state.config ?\n    [state.config.base,el('format').selectedOptions[0].textContent,state.config.model || '在下方选择型号'].join(' · '):'';\n  el('saveKey').textContent=custom?'保存自定义接口':'保存到本机';\n  el('delete').textContent=custom?'移除自定义接口':'移除密钥';\n  el('badge').style.color=state.hasKey?'var(--green)':'var(--muted)';\n  el('badge').textContent=state.hasKey?'已保存':'未设置';\n  el('entry').hidden=state.hasKey;\n  el('key').value='';\n  el('manage').hidden=!state.hasKey;\n  el('replace').textContent=custom?'编辑配置':'更换密钥';\n  el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):\n    custom?'刷新会请求已保存地址的 /models。':'内置推荐已就绪。保存密钥后可获取账户可见的型号。';\n  el('controls').replaceChildren();\n  for (const c of state.controls) {\n    const label=document.createElement('label'), select=document.createElement('select');\n    label.textContent=c.title;\n    select.name=c.field;\n    const live=c.options.some(o=>o.live);\n    const groups=new Map();\n    for (const o of c.options) {\n      const option=new Option(o.label,o.value);\n      if (!live || !o.value.includes('/')) { select.add(option); continue; }\n      const title=o.live?'接口返回':'内置与已选';\n      if (!groups.has(title)) {\n        const group=document.createElement('optgroup');\n        group.label=title;\n        groups.set(title,group);\n      }\n      groups.get(title).append(option);\n    }\n    for (const title of ['接口返回','内置与已选']) {\n      if (groups.has(title)) select.append(groups.get(title));\n    }\n    const value=draft?.[c.field] ?? c.selected;\n    select.value=c.options.some(o=>o.value===value)?value:c.selected;\n    select.onchange=hints;\n    const help=document.createElement('small'), warn=document.createElement('small');\n    help.textContent=c.description;\n    warn.className='warning';\n    label.append(select,help,warn);\n    el('controls').append(label);\n  }\n  hints();\n  el('reset').hidden=!state.controls.some(c=>c.selected!==c.base);\n  el('panel').hidden=false;\n}\n// Only send edited rows. A native change to an untouched task must survive an open tab.\nconst choices=()=>Object.fromEntries([...document.querySelectorAll('#controls select')]\n  .filter(x=>current.controls.find(c=>c.field===x.name)?.selected!==x.value)\n  .map(x=>[x.name,x.value]));\nasync function call(action,data={}) {\n  if (busy) return;\n  if (current?.config && !el('entry').hidden && !['saveKey','load','remove'].includes(action)) return notify('请先保存或取消编辑自定义接口。',true);\n  if (!['saveKey','load'].includes(action) && el('key').value) return notify('请先保存密钥。',true);\n  busy=true;\n  const id=el('service').value;\n  document.querySelectorAll('button,select,input').forEach(x=>x.disabled=true);\n  notify(action==='refresh'?'正在读取模型列表…':'处理中…');\n  try {\n    const res=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',\n      headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data})});\n    if (!res.ok) throw Error();\n    const state=await res.json();\n    if (state.error) { el('service').value=current?.id || ''; notify(state.error,true); return; }\n    const draft=choices();\n    if (action==='remove' || (action==='saveKey' && state.config?.revision!==current?.config?.revision)) {\n      for(const [k,v] of Object.entries(draft)) if(v.startsWith('custom/')) delete draft[k];\n    }\n    render(state,['choose','reset'].includes(action)?null:draft);\n    if(action==='saveKey' && state.config) return notify(state.config.model?\n      '接口已保存。请在下方选择自定义模型并保存。':'接口已保存。请刷新模型，在下方选型号并保存。');\n    notify(({reset:'已恢复 Stash 参数。',load:'',saveKey:'密钥已保存。可点「刷新模型」核对列表。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'列表已更新。请选择型号后保存。'})[action]);\n  } catch {\n    el('service').value=current?.id || '';\n    notify('无法读取本机设置。检查 Stash 连接和覆写版本后重新打开此页。',true);\n  } finally {\n    busy=false;\n    document.querySelectorAll('button,select,input').forEach(x=>x.disabled=false);\n    el('refresh').disabled=!current?.hasKey;\n  }\n}\nel('service').onchange=()=>{el('key').value='';call('load')};\nel('replace').onclick=()=>{\n  el('key').value='';\n  el('entry').hidden=!el('entry').hidden;\n  if (current.config && el('entry').hidden) return render(current,choices());\n  el('replace').textContent=el('entry').hidden?'更换密钥':'取消编辑';\n};\nel('delete').onclick=()=>{if(confirm('移除此服务商的密钥和列表缓存，并清除会话记忆和待确认绘图？'))call('remove')};\nel('saveKey').onclick=()=>{\n  const key=el('key').value.trim();\n  if (current.id==='custom') {\n    const base=el('base').value.trim(), api=el('format').value, model=el('model').value.trim();\n    if (!base || (!key && !current.config)) return notify('请填写 HTTPS 基础地址和专用密钥。',true);\n    if (!confirm('请确认自定义服务地址为 '+base+' 。此服务将收到专用密钥和交给它的文字。修改服务或密钥后，所有使用自定义的配置将改用新服务，并清除会话记忆。')) return;\n    el('key').value='';\n    return call('saveKey',{base,api,model,key,revision:current.config?.revision});\n  }\n  if (!key) return notify('请先粘贴 API 密钥。',true);\n  if (current.hasKey && !confirm('更换密钥会清空本服务商的列表缓存，并清除会话记忆和待确认绘图。继续吗？')) return;\n  el('key').value='';\n  call('saveKey',{key});\n};\nel('choose').onclick=()=>call('choose',{values:choices()});\nel('reset').onclick=()=>{if(confirm('恢复本覆写的 Stash 参数？密钥会保留。'))call('reset')};\nel('refresh').onclick=()=>call('refresh');\nwindow.addEventListener('pagehide',()=>{el('key').value=''});\ncall('load');\n</script></html>",200,true);
         const h={};
         for (const [k,v] of Object.entries($request.headers||{})) h[k.toLowerCase()]=v;
         if ($request.url!==ORIGIN+'/settings' || $request.method!=='POST' || h.origin!==ORIGIN ||
@@ -2061,9 +2226,12 @@ script-providers:
         const id=req.id || (available.includes(chat)?chat:available[0]);
         if (!available.includes(id)) return respond({},400);
         const p=PROVIDERS[id], keySlot='credential.'+id;
+        const custom=id==='custom';
         function controls() {
+          const account=available.includes('custom')?customAccount():null;
           const saved=savedRoutes(opts);
           const lists=Object.fromEntries(available.map(i=>[i,read('models.'+i)]));
+          if (lists.custom?.revision!==account?.revision) delete lists.custom;
           const result=[];
           for (const [field,spec] of Object.entries(PICKS)) {
             const image=field==='imageRoute';
@@ -2078,13 +2246,20 @@ script-providers:
                 if (!builtins.length) continue;
                 supported=true;
                 const models=new Map(builtins.map(o=>[o.value,o]));
+                if (service==='custom') {
+                  const value='custom/@local';
+                  if (account?.model) models.set(value,{value,label:'自定义 · '+account.model});
+                  else if (account && lists.custom?.chat?.length && selected!==value) models.delete(value);
+                  else models.set(value,{value,label:account?'自定义 · 请选择型号':'自定义 · 请先在上方设置'});
+                }
                 for (const model of lists[service]?.[group] || []) {
                   if (category(service,model)!==group ||
                       (field==='visionRoute' && /^deepseek-v4-pro/.test(model))) continue;
+                  if (service==='custom' && model===account?.model && selected!==prefix+model) continue;
                   const value=prefix+model;
                   models.set(value,{value,label:models.get(value)?.label || PROVIDERS[service].name+' · '+model,live:true});
                 }
-                if (selected.startsWith(prefix) && !models.has(selected) && validID(selected.slice(prefix.length)))
+                if (selected.startsWith(prefix) && !models.has(selected) && (service==='custom'?customID:validID)(selected.slice(prefix.length)))
                   models.set(selected,{value:selected,label:PROVIDERS[service].name+' · '+selected.slice(prefix.length)+'（已选）'});
                 options.push(...models.values());
               }
@@ -2095,24 +2270,49 @@ script-providers:
           return result;
         }
         function state(error) {
-          return respond({id,providers:available.map(i=>({id:i,name:PROVIDERS[i].name,hasKey:!!read('credential.'+i)})),
+          const account=custom && customAccount();
+          const config=account ? {base:account.base,api:account.api,model:account.model,revision:account.revision} : undefined;
+          return respond({id,config,customModelSet:available.includes('custom') && !!customAccount()?.model,
+            providers:available.map(i=>({id:i,name:PROVIDERS[i].label || PROVIDERS[i].name,hasKey:!!read('credential.'+i)})),
             hasKey:!!read(keySlot),controls:controls(),updated:read('models.'+id)?.at,error});
         }
         if (req.action==='load') return state();
         if (req.action==='refresh') {
-          const key=read(keySlot);
+          const account=custom?customAccount():null;
+          const key=custom ? account?.key : read(keySlot);
           if (!key) return state('请先保存密钥。');
-          return refreshModels(id,key,state);
+          return refreshModels(id,key,state,account);
         }
         if (req.action==='saveKey' || req.action==='remove') {
           const remove=req.action==='remove';
-          const key=remove?null:String(req.key||'').trim().replace(/^Bearer\s+/i,'');
-          if (!remove) {
+          let key=remove?null:String(req.key||'').trim().replace(/^Bearer\s+/i,'');
+          if (custom && !remove) {
+            const prior=customAccount();
+            const base=customBase(req.base), api=req.api || 'chat', model=String(req.model||'').trim();
+            if (!base || !['chat','responses'].includes(api))
+              return state('请填写 HTTPS 基础地址，保留版本路径，去掉查询参数和具体接口名。');
+            if (prior && req.revision!==prior.revision) return state('设置已变化，请重新加载页面。');
+            if (prior && base===prior.base && !key) key=prior.key;
+            if (!key || (prior && base!==prior.base && prior.key===key))
+              return state('请为此地址填写独立的 API Key，换地址不能沿用原密钥。');
+            if (key.length>2048 || !/^[!-~]+$/.test(key) || /^(?:sk-admin-|sk-proj-|sk-ant-|AIza|AQ\.)/i.test(key) ||
+                Object.keys(PROVIDERS).some(i=>i!=='custom' && read('credential.'+i)===key))
+              return state('请使用自定义服务商专用的密钥，不要复用官方密钥。');
+            if (model && !customID(model)) return state('请核对模型 ID，支持厂商名/模型名。');
+            if (base.includes(key) || model.includes(key)) return state('请勿将密钥写入地址或模型 ID。');
+            const same=prior && base===prior.base && api===prior.api && key===prior.key;
+            const revision=same?prior.revision:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+            const account={base,api,key,model,revision};
+            if (same) return state(save(keySlot,account)?undefined:'配置写入失败。');
+            // Store endpoint and key together. A failed write cannot pair a new URL with a previous key.
+            key=account;
+          } else if (!remove) {
+            if (customAccount()?.key===key) return state('请勿复用自定义接口的密钥。');
             const problem=routeProblem({id,name:p.name,model:DEFAULTS[id],key},'chat');
             if (problem || key.length>2048) return state(problem || '密钥过长。');
           }
           // A new account must not inherit the previous conversation or pending order.
-          if (![save('history',null),save('pending',null),save('choice.'+id,null),
+          if (![!custom || save('voice',null),save('history',null),save('pending',null),save('choice.'+id,null),
               save('models.'+id,null)].every(Boolean) || !save(keySlot,key)) return state('本机写入失败，请重新检查。');
           return state();
         }
@@ -2125,7 +2325,7 @@ script-providers:
             const control=allowed.find(c=>c.field===field);
             if (!control?.options.some(o=>o.value===value)) return state('请选择列表中的模型。');
             if (value===opts[field]) delete choices[field];
-            else choices[field]={base:opts[field],value};
+            else choices[field]={base:opts[field],value,revision:value.startsWith('custom/')?customAccount()?.revision:undefined};
           }
           return state(save(routeSlot(opts),choices)?undefined:'设置保存失败。');
         }

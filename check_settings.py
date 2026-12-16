@@ -47,6 +47,8 @@ with sync_playwright() as pw:
     page.goto('https://siribridge.invalid/')
     page.wait_for_selector('#panel')
     assert page.locator('#key').get_attribute('type') == 'password'
+    assert page.locator('#service option').all_text_contents()==['OpenAI','Anthropic','Gemini','DeepSeek','自定义']
+    assert not page.is_visible('#customFields')
     assert not page.is_visible('#manage')
     assert page.locator('#key').get_attribute('aria-describedby')=='privacy'
     privacy=page.locator('#privacy')
@@ -85,6 +87,33 @@ with sync_playwright() as pw:
     page.get_by_text('已恢复 Stash 参数。').wait_for()
     assert page.input_value('select[name=imageRoute]')=='off'
     assert page.input_value('select[name=chatRoute]')==opts['chatRoute']
+    page.click('#delete')
+    page.wait_for_selector('#key')
+    assert 'sk-demo-only' not in json.dumps(db)
+    page.select_option('#service','custom')
+    page.wait_for_selector('#customFields')
+    page.fill('#base','https://relay.example.org/api/v1/')
+    page.fill('#model','org/model-1:fast')
+    page.fill('#key','sk-demo-only')
+    page.click('#saveKey')
+    page.wait_for_selector('#customSummary')
+    assert not page.is_visible('#customFields') and not page.input_value('#key')
+    page.select_option('select[name=chatRoute]', 'custom/@local')
+    page.click('#choose')
+    page.get_by_text('模型选择已保存。').wait_for()
+    page.reload()
+    page.wait_for_selector('#customSummary')
+    assert page.input_value('#service')=='custom'
+    assert page.input_value('select[name=chatRoute]')=='custom/@local'
+    assert 'org/model-1:fast' in page.locator('#customSummary').inner_text()
+    page.click('#replace')
+    page.fill('#base','https://other.example.org/v1')
+    page.click('#saveKey')
+    page.get_by_text('请为此地址填写独立的 API Key，换地址不能沿用原密钥。').wait_for()
+    page.click('#replace')
+    page.click('#refresh')
+    page.wait_for_selector('select[name=chatRoute] option[value="custom/gpt-6-example"]',state='attached')
+    assert not page.locator('select[name=visionRoute] option[value^="custom/"]').count()
     page.click('#delete')
     page.wait_for_selector('#key')
     assert 'sk-demo-only' not in json.dumps(db)

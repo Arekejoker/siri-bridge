@@ -33,6 +33,8 @@ def build():
             if name in ('visionRoute', 'composeRoute', 'pdfRoute'):
                 options.append(dict(value='inherit', label='跟随默认模型'))
             for service, group in catalog.items():
+                if service == 'custom' and name not in ('chatRoute', 'composeRoute'):
+                    continue
                 if name == 'webRoute' and service != 'openai' or name == 'pdfRoute' and service == 'deepseek':
                     continue
                 for model in group.get('image' if name == 'imageRoute' else 'chat', []):

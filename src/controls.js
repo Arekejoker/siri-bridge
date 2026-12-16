@@ -8,7 +8,7 @@ function switchTarget(s) {
   const m=/^(?:请|帮我)?(?:把对话模型|把模型)?(?:切换到|切换成|换到|换成|切到|切回|换回)([a-z0-9\u4e00-\u9fff]+?)(?:模型)?$/.exec(q);
   if (!m) return;
   const names={openai:'openai',chatgpt:'openai',gpt:'openai',deepseek:'deepseek',深度求索:'deepseek',
-    claude:'claude',克劳德:'claude',gemini:'gemini',双子座:'gemini'};
+    anthropic:'claude',claude:'claude',克劳德:'claude',gemini:'gemini',双子座:'gemini',自定义:'custom'};
   return Object.prototype.hasOwnProperty.call(names,m[1]) ? names[m[1]] : undefined;
 }
 function voiceChoice(opts) {

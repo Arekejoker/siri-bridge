@@ -1,7 +1,7 @@
 name: SiriBridge · Stash
 desc: 配置 API Key → https://siribridge.invalid/ 启用后点 Stash 首页的 SiriBridge 卡片。密钥保存在本机，不上传给作者。刷新和调用时会发送给对应服务商。API 单独计费。
 openUrl: https://siribridge.invalid/
-version: 0.1.0-beta.6
+version: 0.1.0-beta.7
 author: 傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm
 category: AI
 arguments-version: 1
@@ -20,15 +20,8 @@ catalog:
       label: GPT Image 2.5 Flare
     - value: gpt-image-2.5-sunburst
       label: GPT Image 2.5 Sunburst
-  deepseek:
-    name: DeepSeek
-    chat:
-    - value: deepseek-flash
-      label: DeepSeek Flash
-    - value: deepseek-v4-pro
-      label: DeepSeek V4 Pro
   claude:
-    name: Claude
+    name: Anthropic
     chat:
     - value: claude-sonnet-5-5
       label: Claude Sonnet 5.5
@@ -50,6 +43,18 @@ catalog:
       label: Nano Banana 2 Lite
     - value: gemini-2.5-flash-image
       label: Nano Banana
+  deepseek:
+    name: DeepSeek
+    chat:
+    - value: deepseek-flash
+      label: DeepSeek Flash
+    - value: deepseek-v4-pro
+      label: DeepSeek V4 Pro
+  custom:
+    name: 自定义
+    chat:
+    - value: '@local'
+      label: 自定义 · 本机设置
 arguments:
   chatRoute:
     type: select

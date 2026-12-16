@@ -33,9 +33,14 @@ function changeStep(next, focus = true) {
 function selectProvider() {
   const provider = services[picker.value];
   mask = 0;
-  byId('model').textContent = provider.model;
-  byId('field').textContent = '1 个 ' + provider.label + ' 密钥';
+  const custom = picker.value === 'custom';
+  byId('model').textContent = custom ? '导入后选择' : provider.model;
+  byId('keyHelp').hidden = custom;
+  byId('customHelp').hidden = !custom;
+  byId('field').textContent = custom ? '地址和专用密钥' : '1 个 ' + provider.label + ' 密钥';
   for (const link of document.querySelectorAll('.getKey')) {
+    link.hidden = custom;
+    if (custom) { link.removeAttribute('href'); continue; }
     link.href = provider.keys;
     link.textContent = '前往 ' + provider.label + ' 获取密钥 ↗';
   }
@@ -82,9 +87,9 @@ function updateLinks() {
   const enabled = provider.features.filter((_, bit) => mask & (1 << bit));
   byId('continue').textContent = mask ? '下一步' : '先用文字问答';
   byId('selected').textContent = provider.label;
-  byId('chosenModel').textContent = provider.model;
+  byId('chosenModel').textContent = provider.keys ? provider.model : 'OpenAI 兼容';
   byId('enabled').textContent = ['文字问答', ...enabled.map(k => descriptions[k][0])].join(' · ');
-  byId('keyName').textContent = provider.label + ' API Key';
+  byId('keyName').textContent = provider.keys ? provider.label + ' API Key' : '自定义接口地址和专用 API Key';
   byId('consent').textContent = '文字和已启用功能的输入将发给 ' + provider.label +
     '。请核对服务商及额度，不要分享已填密钥的配置。';
   byId('extraHelp').textContent = [

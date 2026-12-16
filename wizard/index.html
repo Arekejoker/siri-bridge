@@ -23,7 +23,7 @@
     <ol class="steps" aria-label="安装进度"><li>选择服务</li><li>选择功能</li><li>导入 Stash</li></ol>
     <section id="provider">
       <h1 tabindex="-1">你有哪家的 API 密钥？</h1>
-      <p>模型已预选，稍后在手机本机设置页保存密钥。</p>
+      <p>选择服务商，稍后在手机本机设置页填写密钥。</p>
       <label class="selector">
         <select id="service" aria-label="选择服务商"></select>
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 8 5 5 5-5"/></svg>
@@ -32,6 +32,7 @@
         <div class="pair"><span>默认模型</span><b id="model"></b></div>
         <div class="pair"><span>只需填写</span><b id="field"></b></div>
       </div>
+      <p class="note" id="customHelp" hidden>支持 OpenAI 兼容的 Chat Completions 和 Responses。仅用于对话和写作。请使用可信的 HTTPS 接口及独立密钥。</p>
       <details id="keyHelp">
         <summary>还没有密钥？</summary>
         <p>打开官方控制台，登录后创建一个专用 API Key，妥善保存。聊天订阅和 API 额度分开，请先核对费用。</p>

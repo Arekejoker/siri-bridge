@@ -23,7 +23,9 @@ def check_site(directory=DEST):
         assert info['keys'] == KEY_LINKS[name]
         assert info['model'] == PROVIDERS[name]['chat'][0]['value']
         allowed = {'memory', 'compose', 'vision'}
-        if name != 'deepseek':
+        if name=='custom':
+            allowed.remove('vision')
+        elif name != 'deepseek':
             allowed.add('pdf')
         if name == 'openai':
             allowed.update(['web','image'])

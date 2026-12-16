@@ -11,6 +11,7 @@ DEST = ROOT / 'out' / 'install'
 FEATURES = ('memory', 'compose', 'vision', 'pdf', 'web', 'image')
 PROVIDERS = yaml.safe_load(source('form.yaml'))['catalog']
 KEY_LINKS = {
+    'custom': None,
     'openai': 'https://platform.openai.com/api-keys',
     'deepseek': 'https://platform.deepseek.com/api_keys',
     'claude': 'https://platform.claude.com/settings/keys',
@@ -19,6 +20,8 @@ KEY_LINKS = {
 
 
 def features_for(provider):
+    if provider == 'custom':
+        return ['memory', 'compose']
     return [f for f in FEATURES if (provider == 'openai' or f != 'web')
             and ('image' in PROVIDERS[provider] or f != 'image')
             and (provider != 'deepseek' or f != 'pdf')]

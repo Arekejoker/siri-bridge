@@ -93,7 +93,7 @@ function runFull() {
   }
   if (command === 'features') return answer(enabledFeatures(opts,selected.name));
   if (command === 'current') return answer('当前文字对话配置为 '+selected.name+
-    (validID(selected.model)?' · '+selected.model:'，请检查模型名称')+
+    ((selected.id==='custom'?customID:validID)(selected.model)?' · '+selected.model:'，请检查模型名称')+
     (effective.provider===opts.provider?'。':'（临时切换）。')+'未调用模型。');
   if (command === 'replay') {
     if (opts.image !== true) return answer('绘图已关闭，未读取图片。');
@@ -154,7 +154,7 @@ function runFull() {
   if (issue) return localIssue(issue);
   const model = route.model;
   if (drawing && confirmation===null) return answer(queueDrawing(drawing,route));
-  const channel = route.id + '/' + (isWriting ? 'compose' : isCamera ? 'camera' : 'siri');
+  const channel = route.id + (route.revision ? '/'+route.revision : '') + '/' + (isWriting ? 'compose' : isCamera ? 'camera' : 'siri');
   const keep = opts.memory === true && !drawing && !probe && !search;
   const prior = keep ? recall(session,channel,model).slice(-2*opts.turns) : [];
   const message = query || question || (document ? '请总结这份文档的主要结论。' : '请识别图中主体，简明说明重要细节。');
@@ -186,8 +186,11 @@ function runFull() {
       if (data?.error || ['failed','cancelled','queued','in_progress'].includes(data?.status)) {
         return fail('接口没有成功完成请求。');
       }
-      const details = responseDetails(route.id,data);
-      if (validID(details.model)) actual = details.model;
+      if (route.id==='custom' && customAccount()?.revision!==route.revision) return fail('自定义配置已变更，已忽略本次回复。');
+      const details = responseDetails(route,data);
+      if (route.id==='custom' && typeof details.text==='string' && details.text.includes(route.key))
+        return fail('自定义服务返回了密钥，已隐藏回复。请更换密钥。');
+      if (route.id==='custom' ? customID(details.model) && !details.model.includes(route.key) : validID(details.model)) actual = details.model;
       const count = counts(route.id,data);
       tokens = count.total;
       const tracked = track(route,feature,count,opts.rates);

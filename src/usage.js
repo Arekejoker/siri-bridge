@@ -20,7 +20,7 @@ function counts(id,data) {
 function estimate(rates,model,count) {
   if (!Number.isFinite(count.input+count.output)) return;
   for (const entry of String(rates || '').split(/[,，]/)) {
-    const m=/^\s*([\w.:-]+)\s*=\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(entry);
+    const m=/^\s*([\w.:\/-]+)\s*=\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(entry);
     if (!m || m[1]!==model) continue;
     const cost=(count.input*Number(m[2])+count.output*Number(m[3]))/1e6;
     if (Number.isFinite(cost)) return cost;

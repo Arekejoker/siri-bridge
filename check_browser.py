@@ -40,7 +40,7 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':320,'height':700})
     page.emulate_media(color_scheme='dark')
     count=0
-    for service,size in [('openai',64),('claude',16),('gemini',32),('deepseek',8)]:
+    for service,size in [('openai',64),('claude',16),('gemini',32),('deepseek',8),('custom',4)]:
         page.select_option('#service',service)
         page.click('#next')
         assert page.locator('#options select:has(option[value=on]:checked)').count()==0
@@ -60,7 +60,10 @@ with sync_playwright() as pw:
             count+=1
         page.click('#continue')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        assert page.locator('#keyName').text_content().lower().startswith(service)
+        assert page.locator('#keyName').text_content().lower().startswith({'custom':'自定义','claude':'anthropic'}.get(service,service))
+        if service=='custom':
+            assert not page.locator('#install .getKey').is_visible()
+            assert '@local' not in page.locator('#install').inner_text()
         if service=='deepseek': check_width()
         page.click('#install .back')
         assert page.locator('#options select:has(option[value=on]:checked)').count()==size.bit_length()-1
