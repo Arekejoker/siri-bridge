@@ -1,5 +1,6 @@
 """Small release guard for the tracked source tree and generated override."""
 from pathlib import Path
+import hashlib
 import re
 import subprocess
 from urllib.parse import urlparse
@@ -17,6 +18,10 @@ def check(files):
     for path in files:
         if path.is_symlink() or path.suffix.lower() in {'.key', '.pem', '.p12', '.zip', '.png'}:
             raise SystemExit(f'Unexpected file: {path.name}')
+        if path == ROOT / 'assets/aoman.jpg':
+            if hashlib.sha256(path.read_bytes()).hexdigest() != '2050e54069681f2c9b3a626a0f560b9e48d62c3e50545ca297d23550fb25232c':
+                raise SystemExit('Unexpected avatar. Review bytes and metadata first.')
+            continue
         if FORBIDDEN.search(path.read_text(encoding='utf-8')):
             raise SystemExit(f'Review possible credential or local path in {path.name}')
     raw = (ROOT / 'dist/SiriBridge.stoverride').read_text()

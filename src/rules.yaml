@@ -16,9 +16,9 @@ http:
       timeout: 10
 tiles:
   - name: SiriBridgeStatus
-    title: 'SiriBridge'
+    title: 'SiriBridge · 傲慢'
     content: '等待运行'
     interval: 120
     icon: 'waveform'
-    backgroundColor: '#22685C'
+    backgroundColor: '#13558C'
 script-providers:

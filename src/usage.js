@@ -37,6 +37,7 @@ function track(route,feature,count,rates) {
   if (count.total===undefined) row.missing++;
   else row.tokens+=count.total;
   if (feature==='image') row.images++;
+  else if (feature==='web') row.searches=(row.searches||0)+1;
   else {
     const cost=estimate(rates,route.model,count);
     if (cost!==undefined) {row.cost+=cost;row.priced++;}
@@ -48,5 +49,6 @@ function usageText() {
   if (!rows.length) return '今天还没有收到成功的 API 响应。';
   return rows.map(r=>r.name+' '+r.calls+' 次，已知 '+r.tokens+' tokens'+
     (r.missing?'，其中 '+r.missing+' 次缺少用量':'')+(r.images?'，绘图 '+r.images+' 次':'')+
+    (r.searches?'，联网请求 '+r.searches+' 次':'')+
     (r.priced?'，仅 '+r.priced+' 次估算约 $'+r.cost.toFixed(6):'，未估价')).join('\n');
 }

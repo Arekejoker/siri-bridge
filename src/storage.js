@@ -57,3 +57,11 @@ function pictureState(slot, id) {
 function imageStatus() {
   return '测试图：' + pictureState('sample') + '。最近绘图：' + pictureState('picture') + '。';
 }
+function pendingDrawing() {
+  const p=read('pending');
+  if (!p) return;
+  const age=Date.now()-p.at;
+  if (age>=0 && age<60000 && typeof p.prompt==='string' && p.prompt.length>0 &&
+      /^\d{4}$/.test(p.code) && validID(p.model)) return p;
+  save('pending',null);
+}

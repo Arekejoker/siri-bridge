@@ -42,6 +42,9 @@ function parseInput(req) {
 }
 function siriCommand(q) {
   const s = q.replace(/[\s。！？.!?,，、:：]/g, '');
+  if (/^(?:查看插件作者|查看作者头像|插件作者是谁|关于插件)$/.test(s)) return 'author';
+  if (/^(?:查看当前模型|当前模型|现在用的是什么模型|现在用的哪个模型)$/.test(s)) return 'current';
+  if (/^(?:取消|停止)(?:画图|绘图|生图)$/.test(s)) return 'cancel';
   if (/^(?:查看)?插件(?:帮助|指令)$/.test(s)) return 'help';
   if (/^(?:请|帮我)?测试(?:一下)?(?:当前)?模型(?:吧)?$/.test(s)) return 'model';
   if (/^(?:请|帮我)?测试(?:一下)?(?:完整[版板]|插件)(?:吧)?$/.test(s)) return 'check';
@@ -54,20 +57,11 @@ function siriCommand(q) {
   if (/^清除(?:完整[版板]|插件)记录$/.test(s)) return 'clear';
 }
 
-// A question about drawing should not spend an image generation request.
-function drawingPrompt(question) {
-  const match = /^(?:请)?(?:画一[张幅]|生成一[张幅](?:图片|图像|图)|(?:画图|绘图)[\s，,：:]+)[\s，,：:]*([\s\S]+)$/.exec(question);
-  if (!match) return '';
-  const prompt = match[1].trim();
-  if (!prompt || /^[，,。！？!?：:]+$/.test(prompt) ||
-      /^(?:功能|工具|模型|怎么|如何|多少钱|要多久|是什么|需要多久|收费|失败|报错|免费|可以吗|为什么)/.test(prompt)) return '';
-  return prompt;
-}
-function enabledFeatures(opts) {
-  const names = {chat:'文字',memory:'记忆',compose:'写作',vision:'识图',pdf:'PDF',image:'绘图'};
+function enabledFeatures(opts,chatName) {
+  const names = {chat:'文字',memory:'记忆',compose:'写作',vision:'识图',pdf:'PDF',image:'绘图',web:'联网'};
   const list = on => Object.keys(names).filter(k => (opts[k] === true) === on).map(k => names[k]).join('、') || '无';
   const route = id => selectRoute(opts,id)?.name || '待设置';
-  const providers = ['对话 '+route('chat')];
+  const providers = ['对话 '+chatName];
   if (opts.compose === true) providers.push('写作 '+route('compose'));
   if (opts.vision === true || opts.pdf === true) providers.push('附件 '+route('vision'));
   if (opts.image === true) providers.push('绘图 OpenAI');

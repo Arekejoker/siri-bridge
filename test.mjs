@@ -1,4 +1,5 @@
 // Exercise the actual installable override in isolated Stash-like contexts.
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import vm from 'node:vm';
@@ -57,7 +58,7 @@ function phone() {
     const fields=JSON.parse(frames.filter(f=>f.type.endsWith('.delta')).map(f=>f[f.type].delta).join(''));
     return {...output,fields,session:last.session_id,last};
   }
-  return {run,db,expire:()=>{time+=600001},nextDay:()=>{time+=86400000}};
+  return {run,db,advance:ms=>{time+=ms},expire:()=>{time+=600001},nextDay:()=>{time+=86400000}};
 }
 test('one host, local payloads, no key in download, all optional uploads off',()=>{
   assert.deepEqual(cfg.http.mitm,['prod-yabuli.qianwen.com']);
@@ -145,7 +146,7 @@ test('attachments use simple names and explicit file inputs, never download remo
 });
 test('image generation uses separate endpoint, serves local bytes once requested, expires',()=>{
   const {run,expire}=phone();
-  const r=run({words:'让千问画图 一座灯塔',options:{image:true},result:{data:[{b64_json:png}]}});
+  const r=confirmed(run,{words:'让千问画图 一座灯塔',options:{image:true},result:{data:[{b64_json:png}]}});
   assert.equal(r.calls[0].url,'https://api.openai.com/v1/images/generations');
   assert.equal(r.request.prompt,'一座灯塔');
   const urlOverride=r.last.choices[0].output[0].image_generator_call.images[0].url;
@@ -158,7 +159,7 @@ test('image generation uses separate endpoint, serves local bytes once requested
 test('no auto-download, retry or silent provider fallback on malformed or rejected image',()=>{
   const {run}=phone();
   for(const result of [{data:[{url:'https://example.com/x'}]},{data:[{b64_json:'AAAA'}]}]){
-    const r=run({words:'画一张猫',options:{image:true},result});
+    const r=confirmed(run,{words:'画一张猫',options:{image:true},result});
     assert.equal(r.calls.length,1);
     assert.match(r.fields.content,/缓存失败/);
   }
@@ -276,7 +277,7 @@ test('offline picture check uses no key, API request or image quota and tracks G
 test('test picture cannot overwrite paid output and replay cannot create a charge',()=>{
   const {run,db,expire}=phone();
   const options={image:true}, words='让千问查看上次绘图';
-  const first=run({words:'画一幅油画',options,result:{data:[{b64_json:png}]}});
+  const first=confirmed(run,{words:'画一幅油画',options,result:{data:[{b64_json:png}]}});
   const original=imageLocation(first);
   assert.equal(first.request.prompt,'油画');
   const sample=imageLocation(run({words:'测试图片'}));
@@ -294,7 +295,7 @@ test('test picture cannot overwrite paid output and replay cannot create a charg
 });
 test('photo display refuses corrupt cached bytes and the local clear command purges both images',()=>{
   const {run,db}=phone();
-  const r=run({words:'画图 一只猫',options:{image:true},result:{data:[{b64_json:png}]}});
+  const r=confirmed(run,{words:'画图 一只猫',options:{image:true},result:{data:[{b64_json:png}]}});
   const slot='SiriBridge.v1.data';
   db[slot]=JSON.stringify({...JSON.parse(db[slot]),b64:'AAAA'});
   assert.equal(run({script:picture,method:'GET',urlOverride:imageLocation(r)}).reply.response.status,404);
@@ -335,7 +336,9 @@ test('normal answers report returned ID, requested alias, usage and elapsed time
 test('asking about image generation never uses the paid generation endpoint',()=>{
   const {run}=phone();
   for(const words of ['画图功能怎么用','画图 工具怎么用','画图多少钱','画图，怎么收费','画图！','画一张多少钱','绘图失败怎么办']){
-    assert.equal(run({words,options:{image:true}}).calls[0].url,'https://api.openai.com/v1/responses');
+    const r=run({words,options:{image:true}});
+    assert(r.calls.every(c=>c.url==='https://api.openai.com/v1/responses'));
+    assert.doesNotMatch(r.fields.content,/确认绘图/);
   }
 });
 test('the same session maintains separate writing and chat histories and local controls can turn off memory',()=>{
@@ -439,7 +442,7 @@ test('invalid routes, absent or recognizable wrong keys and invalid model names 
 test('only opt-in drawing uses the OpenAI key with a different chat provider',()=>{
   const {run}=phone(),options={...keys,provider:'claude'},words='让千问画一张海边灯塔';
   assert(run({options,words}).pass);
-  const r=run({options:{...options,image:true},words,result:{data:[{b64_json:png}]}});
+  const r=confirmed(run,{options:{...options,image:true},words,result:{data:[{b64_json:png}]}});
   assert.equal(r.calls[0].url,'https://api.openai.com/v1/images/generations');
   assert.equal(r.calls[0].headers.Authorization,'Bearer '+fake);
   assert.doesNotMatch(JSON.stringify(r.calls),/fake-claude/);
@@ -489,4 +492,168 @@ test('status tile reads only aggregates, no credentials and no requests',()=>{
   assert.equal(tile.calls.length,0);
   assert.match(tile.reply.content,/Claude 1 次，已知 10 tokens/);
   assert.doesNotMatch(tile.reply.content,/sensitive|fake-claude|绿色/);
+});
+
+function invite(run,args) {
+  const preview=run(args);
+  assert.equal(preview.calls.length,0);
+  assert.match(preview.fields.content,/OpenAI 绘图将单独计费/);
+  return '让千问确认绘图 '+preview.fields.content.match(/确认绘图 (\d{4})/)[1];
+}
+function confirmed(run,args) {
+  return run({...args,words:invite(run,args)});
+}
+test('drawing price questions never spend tokens, create a pending order or pass to the extension',()=>{
+  const {run,db}=phone();
+  for(const image of [true,false]) for(const words of ['画一张图多少钱','画一张图需要收费吗','生成一张图片要多少钱',
+    '请问画一幅山水画要花多少钱？','让千问帮我画一只猫怎么收费','生成一张图扣钱吗','绘图免费吗']){
+    const r=run({words,options:{image}});
+    assert.equal(r.calls.length,0);
+    assert.match(r.fields.content,/未发起绘图/);
+    assert(!db['SiriBridge.v1.pending']);
+  }
+});
+test('natural drawing phrases need a one-time confirmation, including a separate Siri turn',()=>{
+  const {run,db}=phone(),options={image:true};
+  for(const words of ['让千问画一张猫','让千问画一只猫','让千问生成一张猫的图片','让千问帮我画个猫','请画出一只猫。']){
+    const confirm=invite(run,{options,words});
+    assert.equal(run({words:'确认绘图 0000',options}).calls.length,0);
+    const r=run({options,words:confirm,session:'other',result:{data:[{b64_json:png}]}});
+    assert.equal(r.calls.length,1);
+    assert.match(r.calls[0].url,/images\/generations$/);
+    assert.match(r.request.prompt,/猫/);
+    assert.match(r.fields.content,/OpenAI · 配置/);
+    assert(!db['SiriBridge.v1.pending']);
+    assert.equal(run({options,words:confirm}).calls.length,0);
+  }
+});
+test('cancellation, expired request, disabled drawing, changed model and failed store prevent spending',()=>{
+  const {run,advance,db}=phone(), options={image:true};
+  const queue=()=>invite(run,{words:'画一只海豹',options});
+  for (const cancel of ['取消绘图','清除插件记录']) {
+    const words=queue();
+    assert.equal(run({options,words:cancel}).calls.length,0);
+    assert.equal(run({options,words}).calls.length,0);
+  }
+  const stale=queue();
+  advance(60000);
+  assert.equal(run({options,words:stale}).calls.length,0);
+  assert(!JSON.stringify(db).includes('海豹'));
+  assert.equal(run({words:queue()}).calls.length,0);
+  assert.equal(run({words:queue(),options:{...options,imageModel:'new'}}).calls.length,0);
+  assert.equal(run({words:queue(),options,write:false}).calls.length,0);
+  assert.equal(run({words:'画一只海豹',options,write:false}).calls.length,0);
+  const once=queue();
+  assert.equal(run({words:once,options,error:'timeout'}).calls.length,1);
+  assert.equal(run({words:once,options}).calls.length,0);
+});
+test('voice selection expires at 10 minutes and cannot redirect inherited attachment or writing routes',()=>{
+  const {run,advance,db}=phone(),options={...keys,memory:true,vision:true,compose:true};
+  const {session}=run({options,words:'confidential-OpenAI'});
+  const switcher=run({options,words:'让千问切换到 Claude。'});
+  assert.equal(switcher.calls.length,0);
+  assert.match(switcher.fields.content,/Claude/);
+  const check=run({options,words:'让千问查看当前模型'});
+  assert.match(check.fields.content,/Claude.*临时/);
+  assert.equal(check.calls.length,0);
+  const r=run({options,session,result:ant});
+  assert.match(r.calls[0].url,/anthropic/);
+  assert.doesNotMatch(JSON.stringify(r.calls),/confidential-OpenAI/);
+  assert.match(r.fields.content,/绿色.*\nClaude · claude-returned/);
+  assert.equal(run({options,words:[img]}).calls[0].headers.Authorization,'Bearer '+fake);
+  assert.equal(run({options,ua:'WritingTools'}).calls[0].headers.Authorization,'Bearer '+fake);
+  assert.doesNotMatch(JSON.stringify(db),/fake-claude/);
+  advance(600000);
+  assert.match(run({options}).calls[0].url,/openai/);
+});
+test('switching is local and limited to configured providers and direct commands',()=>{
+  const {run}=phone(),options={...keys,compose:true};
+  assert.match(run({words:'切换到 Gemini'}).fields.content,/未切换/);
+  assert.match(run({words:'切换到 Gemini',options,write:false}).fields.content,/失败/);
+  assert.match(run({words:'让千问换成 Deep Seek',options}).fields.content,/DeepSeek/);
+  assert.match(run({words:'测试模型',options,result:ds}).fields.content,/ds-from-server/);
+  assert.equal(run({words:'让千问恢复默认模型',options}).calls.length,0);
+  assert.match(run({options}).calls[0].url,/openai/);
+  run({words:'切换到 Gemini',options,ua:'WritingTools'});
+  run({words:'我想了解如何切换到 Claude',options});
+  assert.match(run({options}).calls[0].url,/openai/);
+  run({words:'切换到 Gemini',options});
+  assert.match(run({options:{...options,provider:'claude'},result:ant}).calls[0].url,/anthropic/);
+});
+test('explicit web tool sees the current query only, requires completed searches and URL annotations',()=>{
+  const {run,db}=phone(),options={web:true,memory:true,style:'do-not-send'};
+  const {session}=run({options,words:'prior-secret'});
+  const words='让千问联网搜索 今天的新消息';
+  const result={status:'completed',model:'server-id',output:[
+    {type:'web_search_call',status:'completed'},
+    {type:'message',content:[{type:'output_text',text:'新闻 [来源](https://example.org/news)',
+      annotations:[{type:'url_citation',url:'https://example.org/news'},{type:'url_citation',url:'javascript:bad'}]}]}
+  ]};
+  const r=run({options,session,words,result});
+  assert.equal(r.calls.length,1);
+  assert.deepEqual(r.request.tools,[{type:'web_search'}]);
+  assert.equal(r.request.tool_choice,'required');
+  assert.equal(r.request.max_tool_calls,1);
+  assert.equal(r.request.input[0].content[0].text,'今天的新消息');
+  assert.doesNotMatch(JSON.stringify(r.request),/prior-secret|do-not-send/);
+  assert.match(r.fields.content,/\[来源\]\(https:\/\/example.org\/news\)\nOpenAI · server-id/);
+  assert.doesNotMatch(r.fields.content,/javascript/);
+  assert.doesNotMatch(JSON.stringify(db),/example.org|今天的新消息/);
+  assert.match(run({words:'查看今日用量'}).fields.content,/联网请求 1 次/);
+  for(const output of [result.output.slice(1),[result.output[0],...say('no citation').output]]) {
+    assert.match(run({options,words,result:{...result,output}}).fields.content,/没有可核对/);
+  }
+});
+test('web does not activate without consent or reroute non-OpenAI questions',()=>{
+  const {run}=phone();
+  assert.equal(defaults.web,false);
+  for (const options of [{},{web:true,provider:'deepseek',...keys},{web:true,chat:false}]) {
+    assert.equal(run({words:'联网查一下新闻',options}).calls.length,0);
+  }
+  for (const words of ['今天新闻','测试模型','解释一下联网搜索']) {
+    assert.equal(run({words,options:{web:true}}).request.tools,undefined);
+  }
+});
+test('source label is optional and never saved to history or inserted into a writing document',()=>{
+  const {run}=phone(),options={showSource:true,memory:true,compose:true};
+  const {fields,session}=run({options});
+  assert.match(fields.content,/OpenAI · 配置/);
+  assert.equal(run({options,session}).request.input[1].content,'你好👋');
+  assert.equal(run({options,ua:'WritingTools'}).fields.body,'你好👋');
+});
+test('the offline author card matches the approved original and never replaces the generated picture',()=>{
+  const {run}=phone(),options={image:true};
+  const made=confirmed(run,{options,words:'画一张山景',result:{data:[{b64_json:png}]}});
+  const card=run({words:'让千问查看插件作者',options:{key:''}});
+  assert.equal(card.calls.length,0);
+  assert.match(card.fields.content,/傲慢.*Yu9191/);
+  const urlOverride=imageLocation(card);
+  const pic=run({script:picture,method:'GET',urlOverride});
+  assert.equal(pic.calls.length,0);
+  assert.equal(pic.reply.response.headers['Content-Type'],'image/jpeg');
+  assert(Buffer.from(pic.reply.response.body).equals(readFileSync(new URL('assets/aoman.jpg',import.meta.url))));
+  assert.equal(imageLocation(run({options,words:'查看上次绘图'})),imageLocation(made));
+});
+test('voice recognition can spell confirmation digits individually, never across attachments',()=>{
+  const {run}=phone(),options={image:true,vision:true};
+  const code=invite(run,{words:'画一只猫',options}).replace(/\d/g,c=>'零幺二三四五六七八九'[+c]);
+  const media=run({words:[img,{text:code}],options});
+  assert.equal(media.calls[0].url,'https://api.openai.com/v1/responses');
+  assert.equal(run({words:code,options}).calls[0].url,'https://api.openai.com/v1/images/generations');
+});
+test('text documents, drawing instructions and usage questions stay outside paid image generation',()=>{
+  const {run,db}=phone();
+  for(const words of ['让千问生成一张表格','让千问制作一张时间表','如何画一只猫','画一张猫的提示词该怎么写']){
+    assert.match(run({options:{image:true},words}).calls[0].url,/responses$/);
+  }
+  assert(!db['SiriBridge.v1.pending']);
+});
+test('completed web searches without rendered inline links add working Markdown citations',()=>{
+  const {run}=phone();
+  const result={status:'completed',output:[{type:'web_search_call',status:'completed'},
+    {type:'message',content:[{type:'output_text',text:'结果。',annotations:[
+      {type:'url_citation',url:'https://example.org/topic(1)'},{type:'url_citation',url:'https://example.org/topic(1)'}]}]}]};
+  const r=run({options:{web:true},words:'让千问联网查询新闻',result});
+  assert.match(r.fields.content,/结果。\s+\[来源 1\]\(https:\/\/example.org\/topic%281%29\)/);
+  assert.equal(r.fields.content.match(/example.org/g).length,1);
 });

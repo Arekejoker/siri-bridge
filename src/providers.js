@@ -34,7 +34,7 @@ function binary(part) {
   const i=raw.indexOf(',');
   return {mimeType:raw.slice(5,raw.indexOf(';')),data:raw.slice(i+1)};
 }
-function makeRequest(route,{probe,drawing,message,prior,media,instructions,limit}) {
+function makeRequest(route,{probe,drawing,search,message,prior,media,instructions,limit}) {
   const {id,model,key}=route;
   const headers={'Content-Type':'application/json'};
   const packet=(url,data)=>({url,headers,body:JSON.stringify(data),timeout:105,'auto-redirect':false});
@@ -76,6 +76,7 @@ function makeRequest(route,{probe,drawing,message,prior,media,instructions,limit
     {model,prompt:drawing,n:1,size:'1024x1024'});
   return packet('https://api.openai.com/v1/responses',{
     model,store:false,stream:false,max_output_tokens:limit,...(instructions && {instructions}),
+    ...(search && {tools:[{type:'web_search'}],tool_choice:'required',max_tool_calls:1}),
     input:probe ? prompt : [...prior,{role:'user',content:[{type:'input_text',text:prompt},...media]}],
     ...(model==='gpt-6.3-astra' && {reasoning:{effort:'low'}})
   });

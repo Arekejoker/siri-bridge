@@ -1,4 +1,5 @@
 sessions();
+pendingDrawing();
 pictureInfo();
 pictureInfo("sample");
-$done({title: 'SiriBridge', content: statusText() + '\n' + usageText(), icon: 'waveform'});
+$done({title: 'SiriBridge · 傲慢', content: statusText() + '\n' + usageText(), icon: 'waveform'});

@@ -1,12 +1,14 @@
 name: 'SiriBridge · Stash'
-desc: '个人设备使用。停用旧版。选择服务商，只填对应密钥，先说「让千问测试插件」。启用的内容会发给所选服务商，API 单独计费。'
-version: '0.1.0-beta.1'
+desc: '个人设备使用。停用旧版。前五项选一家服务商，只填对应的一个密钥，先说「让千问测试插件」。启用的内容会发给所选服务商，API 单独计费。'
+version: '0.1.0-beta.2'
+author: '傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm'
 category: 'AI'
 arguments-version: 1
 arguments:
   provider:
     type: select
-    title: '对话服务商'
+    title: '默认对话服务商'
+    description: '选择一家，只填同名密钥。语音切换仅影响文字问答，十分钟后恢复。'
     default: 'openai'
     options:
       - value: openai
@@ -37,6 +39,16 @@ arguments:
     type: switch
     title: 'Siri 文字问答'
     default: true
+  web:
+    type: switch
+    title: 'OpenAI 联网搜索（另计费）'
+    description: '当前对话选 OpenAI 后，说「让千问联网搜索……」。仅发送本次问题，不附带历史。'
+    default: false
+  showSource:
+    type: switch
+    title: '在回答末尾显示服务商和模型'
+    description: '普通回答可选。写作正文不追加署名。绘图和联网始终提示来源。'
+    default: false
   memory:
     type: switch
     title: '记住同一会话的近 4 轮'
@@ -60,7 +72,7 @@ arguments:
   image:
     type: switch
     title: 'OpenAI 绘图（仅用 OpenAI 密钥，另计费）'
-    description: '独立于其他模型选择。说「让千问画一张海边灯塔」生成一张，缓存 10 分钟。'
+    description: '仅确认后才调用。主题暂存在本机，60 秒失效，生成图缓存 10 分钟。关闭时保留系统处理。'
     default: false
   style:
     type: input
@@ -72,7 +84,7 @@ arguments:
     default: 'inherit'
     options:
       - value: inherit
-        label: 跟随对话
+        label: 跟随默认对话设置
       - value: openai
         label: OpenAI
       - value: deepseek
@@ -88,7 +100,7 @@ arguments:
     default: 'inherit'
     options:
       - value: inherit
-        label: 跟随对话
+        label: 跟随默认对话设置
       - value: openai
         label: OpenAI
       - value: deepseek
@@ -120,4 +132,4 @@ arguments:
   rates:
     type: input
     title: '可选 · 每百万 token 的估算单价（美元）'
-    description: '格式为 模型ID=输入价/输出价，多组用逗号分隔。仅计算匹配的文本接口，不含绘图、缓存折扣等。'
+    description: '格式为 模型ID=输入价/输出价，多组用逗号分隔。仅计算匹配的文本接口，不含绘图、联网、缓存折扣等。'
