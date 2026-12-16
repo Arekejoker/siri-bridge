@@ -22,53 +22,39 @@ function settings() {
   const p=PROVIDERS[id], keySlot='credential.'+id;
   const custom=id==='custom';
   function controls() {
-    const account=available.includes('custom')?customAccount():null;
     const saved=savedRoutes(opts);
-    const lists=Object.fromEntries(available.map(i=>[i,read('models.'+i)]));
-    if (lists.custom?.revision!==account?.revision) delete lists.custom;
+    const lists=Object.fromEntries(available.map(i=>[i,modelCatalog(i)]));
     const result=[];
     for (const [field,spec] of Object.entries(PICKS)) {
-      const image=field==='imageRoute';
-      const group=image?'image':'chat';
+      const group=field==='imageRoute'?'image':'chat';
       const options=spec.options.filter(o=>!o.value.includes('/'));
-      const selected=saved[field]?.value ?? opts[field];
       if (field!=='memoryRoute') {
-        let supported=false;
-        for (const service of available) {
-          const prefix=service+'/';
-          const builtins=spec.options.filter(o=>o.value.startsWith(prefix));
-          if (!builtins.length) continue;
-          supported=true;
-          const models=new Map(builtins.map(o=>[o.value,o]));
-          if (service==='custom') {
-            const value='custom/@local';
-            if (account?.model) models.set(value,{value,label:'自定义 · '+account.model});
-            else if (account && lists.custom?.chat?.length && selected!==value) models.delete(value);
-            else models.set(value,{value,label:account?'自定义 · 请选择型号':'自定义 · 请先在上方设置'});
-          }
+        const labels=new Map(spec.options.map(o=>[o.value,o.label]));
+        const services=available.filter(id=>spec.options.some(o=>o.value.startsWith(id+'/')));
+        if (!services.length) continue;
+        for (const service of services) {
           for (const model of lists[service]?.[group] || []) {
             if (category(service,model)!==group ||
                 (field==='visionRoute' && /^deepseek-v4-pro/.test(model))) continue;
-            if (service==='custom' && model===account?.model && selected!==prefix+model) continue;
-            const value=prefix+model;
-            models.set(value,{value,label:models.get(value)?.label || PROVIDERS[service].name+' · '+model,live:true});
+            const value=service+'/'+model;
+            options.push({value,label:labels.get(value) || PROVIDERS[service].name+' · '+model,live:true});
           }
-          if (selected.startsWith(prefix) && !models.has(selected) && (service==='custom'?customID:validID)(selected.slice(prefix.length)))
-            models.set(selected,{value:selected,label:PROVIDERS[service].name+' · '+selected.slice(prefix.length)+'（已选）'});
-          options.push(...models.values());
         }
-        if (!supported) continue;
       }
-      result.push({field,title:spec.title,description:spec.description,base:opts[field],selected,options});
+      const visible=value=>options.some(o=>o.value===value)?value:'off';
+      const configured=saved[field]?.value ?? opts[field];
+      const selected=visible(configured);
+      result.push({field,title:spec.title,description:spec.description,base:visible(opts[field]),
+        selected,pending:selected!==configured,options});
     }
     return result;
   }
   function state(error) {
     const account=custom && customAccount();
-    const config=account ? {base:account.base,api:account.api,model:account.model,revision:account.revision} : undefined;
-    return respond({id,config,customModelSet:available.includes('custom') && !!customAccount()?.model,
+    const config=account ? {base:account.base,api:account.api,revision:account.revision} : undefined;
+    return respond({id,config,
       providers:available.map(i=>({id:i,name:PROVIDERS[i].label || PROVIDERS[i].name,hasKey:!!read('credential.'+i)})),
-      hasKey:!!read(keySlot),controls:controls(),updated:read('models.'+id)?.at,error});
+      hasKey:!!read(keySlot),controls:controls(),updated:modelCatalog(id)?.at,error});
   }
   if (req.action==='load') return state();
   if (req.action==='refresh') {
@@ -82,7 +68,7 @@ function settings() {
     let key=remove?null:String(req.key||'').trim().replace(/^Bearer\s+/i,'');
     if (custom && !remove) {
       const prior=customAccount();
-      const base=customBase(req.base), api=req.api || 'chat', model=String(req.model||'').trim();
+      const base=customBase(req.base), api=req.api || 'chat';
       if (!base || !['chat','responses'].includes(api))
         return state('请填写 HTTPS 基础地址，保留版本路径，去掉查询参数和具体接口名。');
       if (prior && req.revision!==prior.revision) return state('设置已变化，请重新加载页面。');
@@ -92,21 +78,21 @@ function settings() {
       if (key.length>2048 || !/^[!-~]+$/.test(key) || /^(?:sk-admin-|sk-proj-|sk-ant-|AIza|AQ\.)/i.test(key) ||
           Object.keys(PROVIDERS).some(i=>i!=='custom' && read('credential.'+i)===key))
         return state('请使用自定义服务商专用的密钥，不要复用官方密钥。');
-      if (model && !customID(model)) return state('请核对模型 ID，支持厂商名/模型名。');
-      if (base.includes(key) || model.includes(key)) return state('请勿将密钥写入地址或模型 ID。');
+      if (req.model) return state('请刷新列表后在下方选择型号。');
+      if (base.includes(key)) return state('请勿将密钥写入地址。');
       const same=prior && base===prior.base && api===prior.api && key===prior.key;
       const revision=same?prior.revision:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-      const account={base,api,key,model,revision};
+      const account={base,api,key,revision};
       if (same) return state(save(keySlot,account)?undefined:'配置写入失败。');
       // Store endpoint and key together. A failed write cannot pair a new URL with a previous key.
       key=account;
     } else if (!remove) {
       if (customAccount()?.key===key) return state('请勿复用自定义接口的密钥。');
-      const problem=routeProblem({id,name:p.name,model:DEFAULTS[id],key},'chat');
+      const problem=routeProblem({id,name:p.name,model:DEFAULTS[id],key},'chat',true);
       if (problem || key.length>2048) return state(problem || '密钥过长。');
     }
     // A new account must not inherit the previous conversation or pending order.
-    if (![!custom || save('voice',null),save('history',null),save('pending',null),save('choice.'+id,null),
+    if (![save('voice',null),save('history',null),save('pending',null),save('choice.'+id,null),
         save('models.'+id,null)].every(Boolean) || !save(keySlot,key)) return state('本机写入失败，请重新检查。');
     return state();
   }
@@ -118,6 +104,10 @@ function settings() {
     for (const [field,value] of Object.entries(req.values)) {
       const control=allowed.find(c=>c.field===field);
       if (!control?.options.some(o=>o.value===value)) return state('请选择列表中的模型。');
+      if (value==='inherit') {
+        const chat=req.values.chatRoute ?? allowed.find(c=>c.field==='chatRoute').selected;
+        if (!control.options.some(o=>o.live && o.value===chat)) return state('默认对话模型不支持此功能，请单独选模型。');
+      }
       if (value===opts[field]) delete choices[field];
       else choices[field]={base:opts[field],value,revision:value.startsWith('custom/')?customAccount()?.revision:undefined};
     }

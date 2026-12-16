@@ -28,6 +28,19 @@ function customAccount() {
   return account && typeof account.key==='string' && account.key && account.base && customBase(account.base)===account.base &&
     ['chat','responses'].includes(account.api) ? account : null;
 }
+// Settings and Siri both require the current account's last complete listing.
+function modelCatalog(id) {
+  const account=id==='custom' ? customAccount() : read('credential.'+id);
+  if (!account) return null;
+  const list=read('models.'+id);
+  if (!Array.isArray(list?.chat) || !Array.isArray(list.image) ||
+      (id==='custom' && list.revision!==account.revision)) return null;
+  return list;
+}
+function listed(id,model,feature) {
+  const group=feature==='image'?'image':'chat';
+  return modelCatalog(id)?.[group].includes(model) === true;
+}
 const TASKS=['chat','compose','vision','pdf','image','web','memory'];
 function routeSlot(opts) {
   return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
@@ -39,10 +52,10 @@ function savedRoutes(opts) {
     if (saved[field]?.base!==opts[field]) {
       delete saved[field];
       changed=true;
-    } else if (saved[field]?.value?.startsWith('custom/') && saved[field].value!=='custom/@local' &&
+    } else if (saved[field]?.value?.startsWith('custom/') &&
         saved[field].revision!==customAccount()?.revision) {
-      // Never submit a model name from a different account or fall back to a built-in provider.
-      saved[field].value='custom/@local';
+      // Do not send the previous account's requests to a new endpoint.
+      saved[field].value='off';
       changed=true;
     }
   }
@@ -66,13 +79,16 @@ function resolveRoutes(base) {
 function selectRoute(opts,feature) {
   let value=opts[feature+'Route'];
   if (value==='inherit' && ['compose','vision','pdf'].includes(feature)) value=opts.chatRoute;
-  if (feature==='chat' && opts.chat && opts.provider!==opts.chatRoute.split('/')[0])
-    value=opts.provider+'/'+DEFAULTS[opts.provider];
+  if (feature==='chat' && opts.chat && opts.provider!==opts.chatRoute.split('/')[0]) {
+    const models=modelCatalog(opts.provider)?.chat || [];
+    const preferred=DEFAULTS[opts.provider];
+    value=opts.provider+'/'+(models.length===1?models[0]:preferred);
+  }
   if (typeof value!=='string') return null;
   if (value.startsWith('custom/')) {
     if (opts.guided && opts.guidedProvider!=='custom') return null;
     const account=customAccount();
-    const model=value==='custom/@local' ? account?.model : value.slice(7);
+    const model=value==='custom/@local' ? '' : value.slice(7);
     return {id:'custom',name:'自定义',model:model || '',key:account?.key || '',
       base:account?.base,api:account?.api,revision:account?.revision};
   }
@@ -83,10 +99,12 @@ function selectRoute(opts,feature) {
       (feature==='image' && !['openai','gemini'].includes(id))) return null;
   return {id,name:PROVIDERS[id].name,key:read('credential.'+id) || '',model};
 }
-function routeProblem({id,name,key,model},feature) {
+function routeProblem({id,name,key,model},feature,checkingKey=false) {
+  const missing='请打开 https://siribridge.invalid/ 刷新'+name+'模型，选择列表中的型号并保存。';
   if (id==='custom') {
     if (!['chat','compose'].includes(feature)) return '自定义接口仅支持对话和写作，未发送附件。';
-    if (!key || !customID(model)) return '请打开 https://siribridge.invalid/ 在「自定义」中保存接口、API Key 和模型 ID。';
+    if (!key) return '请打开 https://siribridge.invalid/ 在「自定义」中保存接口和 API Key。';
+    if (!customID(model) || !listed(id,model,feature)) return missing;
     return;
   }
   if (!key) return '请在 Safari 打开 https://siribridge.invalid/ 填写 '+name+' API Key。';
@@ -98,6 +116,7 @@ function routeProblem({id,name,key,model},feature) {
       (id !== 'gemini' && /^(?:AIza|AQ\.)/.test(key)) ||
       (id === 'gemini' && /^sk-/.test(key))) return '请检查 '+name+' 的密钥格式。';
   if (!validID(model) || (id==='gemini' && !/^[a-z0-9_.-]+$/i.test(model))) return '请检查模型名称。';
+  if (!checkingKey && !listed(id,model,feature)) return missing;
   if (id==='deepseek' && feature==='pdf') return 'DeepSeek 路径不发送 PDF。请更换文档服务商。';
   if (id==='deepseek' && feature==='vision' && /^deepseek-v4-pro/.test(model)) return '该 DeepSeek 模型未启用图片支持。';
 }

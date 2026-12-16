@@ -3,7 +3,7 @@ desc: |-
   https://siribridge.invalid/
   配置 API Key 请用 Safari 打开上方网址，或启用后点 Stash 首页的 SiriBridge 卡片。密钥保存在本机，不上传给作者。刷新和调用时会发送给对应服务商。API 单独计费。
 openUrl: https://siribridge.invalid/
-version: 0.1.0-beta.8.1
+version: 0.1.0-beta.9
 author: 傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm
 category: AI
 arguments-version: 1

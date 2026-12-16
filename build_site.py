@@ -6,12 +6,13 @@ from shutil import copyfile
 
 import yaml
 
-from build import ROOT, OUT, build, source
+from build import ROOT, OUT, build, source, model_fields
 
 DEST = ROOT / 'out' / 'install'
 # Adding a choice here generates both its dropdown and the corresponding presets.
 FEATURES = ('memory', 'compose', 'vision', 'pdf', 'web', 'image')
 PROVIDERS = yaml.safe_load(source('form.yaml'))['catalog']
+MODEL_FIELDS = model_fields()
 KEY_LINKS = {
     'custom': None,
     'openai': 'https://platform.openai.com/api-keys',
@@ -30,23 +31,19 @@ def features_for(provider):
 
 
 def preset(doc, service, label, selected):
-    fields = doc['arguments']
-    visible = {}
+    fields = {**doc['arguments'], **MODEL_FIELDS}
     features = features_for(service)
-    for k, spec in fields.items():
-        if k != 'chatRoute' and k not in [f+'Route' for f in features]:
-            continue
-        options = [o for o in spec['options'] if '/' not in o['value'] or o['value'].startswith(service+'/')]
-        default = 'off'
-        if k == 'chatRoute' or k[:-5] in selected:
-            if k == 'memoryRoute':
-                default = 'last4'
-            elif k in ('composeRoute', 'visionRoute', 'pdfRoute'):
-                default = 'inherit'
-            else:
-                default = next(o['value'] for o in options if '/' in o['value'])
-        visible[k] = dict(spec, default=default, options=options)
+    memory = dict(fields['memoryRoute'], default='last4' if 'memory' in selected else 'off')
+    visible = {'memoryRoute': memory}
     settings = {k: v.get('default', '') for k, v in fields.items() if k not in visible and k != 'setupAddress'}
+    for task in ['chat', *selected]:
+        if task == 'memory':
+            continue
+        if task in ('compose', 'vision', 'pdf'):
+            settings[task+'Route'] = 'inherit'
+        else:
+            group = 'image' if task == 'image' else 'chat'
+            settings[task+'Route'] = service + '/' + PROVIDERS[service][group][0]['value']
     settings.update(guided=True, guidedProvider=service, profile=service+'-'+str(sum(
         1 << i for i, f in enumerate(features) if f in selected)))
     args = json.dumps(settings, ensure_ascii=False, separators=(',', ':'))[:-1]

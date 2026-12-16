@@ -92,6 +92,8 @@ function runFull() {
     return answer('SiriBridge 已在本机生效。'+(opts.chat?'请检查默认对话模型。':'文字问答已关闭。'));
   }
   if (command === 'features') return answer(enabledFeatures(opts,selected.name));
+  if (command === 'current' && !listed(selected.id,selected.model,'chat'))
+    return answer(routeProblem(selected,'chat'));
   if (command === 'current') return answer('当前文字对话配置为 '+selected.name+
     ((selected.id==='custom'?customID:validID)(selected.model)?' · '+selected.model:'，请检查模型名称')+
     (effective.provider===opts.provider?'。':'（临时切换）。')+'未调用模型。');

@@ -63,7 +63,7 @@ def check_site(directory=DEST):
             assert page in obj['desc'].splitlines() and address['default'] == page
             assert obj['tiles'][0]['title'] in hint and '首页' in hint
             selected = {f for i,f in enumerate(info['features']) if mask & (1 << i)}
-            visible = [k for k in template['arguments'] if k=='chatRoute' or k[:-5] in allowed]
+            visible = ['memoryRoute']
             assert list(obj['arguments']) == ['setupAddress', *visible]
             fields = {k: obj['arguments'][k] for k in visible}
             assert all(spec['type']=='select' and spec['options'] for spec in fields.values())

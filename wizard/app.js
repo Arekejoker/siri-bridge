@@ -34,7 +34,7 @@ function selectProvider() {
   const provider = services[picker.value];
   mask = 0;
   const custom = picker.value === 'custom';
-  byId('model').textContent = custom ? '导入后选择' : provider.model;
+  byId('model').textContent = '读取账户列表后选择';
   byId('keyHelp').hidden = custom;
   byId('customHelp').hidden = !custom;
   byId('field').textContent = custom ? '地址和专用密钥' : '1 个 ' + provider.label + ' 密钥';
@@ -54,7 +54,7 @@ function selectProvider() {
     [name.textContent, help.textContent] = descriptions[key];
     text.append(name, help);
     const input = document.createElement('select');
-    const choice = {memory:'最近 4 轮',image:provider.image,web:provider.model}[key] || '跟随默认模型';
+    const choice = {memory:'最近 4 轮',image:'导入后选模型',web:'导入后选模型'}[key] || '跟随默认模型';
     input.add(new Option('关闭', 'off'));
     input.add(new Option(choice, 'on'));
     input.name = key;
@@ -87,7 +87,7 @@ function updateLinks() {
   const enabled = provider.features.filter((_, bit) => mask & (1 << bit));
   byId('continue').textContent = mask ? '下一步' : '先用文字问答';
   byId('selected').textContent = provider.label;
-  byId('chosenModel').textContent = provider.keys ? provider.model : 'OpenAI 兼容';
+  byId('chosenModel').textContent = '在本机设置中选模型';
   byId('enabled').textContent = ['文字问答', ...enabled.map(k => descriptions[k][0])].join(' · ');
   byId('keyName').textContent = provider.keys ? provider.label + ' API Key' : '自定义接口地址和专用 API Key';
   byId('consent').textContent = '文字和已启用功能的输入将发给 ' + provider.label +

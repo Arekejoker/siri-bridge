@@ -34,15 +34,20 @@ function listingRequest(id,key,cursor,account) {
 }
 function refreshModels(id,key,finish,account) {
   const seen=new Set(), sets={chat:new Set(),image:new Set()};
-  const error=account?'读取列表失败，原选择已保留。可在编辑配置中手填模型 ID。':'没有取得完整模型列表，已保留上次选择。';
+  const error=modelCatalog(id)?.at?'未能读取完整列表，已保留上次读取的型号。':'未能读取完整列表。请检查接口和网络，再点「刷新模型」。';
+  const changed=()=>account ? customAccount()?.revision!==account.revision : read('credential.'+id)!==key;
   function page(cursor) {
     if (seen.has(cursor) || seen.size>=5) return finish(error);
     seen.add(cursor);
     try {
       $httpClient.get(listingRequest(id,key,cursor,account),(err,res,raw)=>{
         const status=Number(res?.status ?? res?.statusCode);
-        if (err || status!==200) return finish(status===401 || status===403 ?
-          '请检查这家服务商的密钥和读取模型列表的权限。' : error);
+        if (changed()) return finish('密钥已更换，请重新刷新。');
+        if (status===401 || status===403) {
+          if (!save('models.'+id,null)) return finish('本机列表清除失败。');
+          return finish('请检查这家服务商的密钥和读取模型列表的权限。');
+        }
+        if (err || status!==200) return finish(error);
         try {
           const data=typeof raw==='string'?JSON.parse(raw):raw;
           const list=id==='gemini'?data.models:data.data;
@@ -54,14 +59,14 @@ function refreshModels(id,key,finish,account) {
             const group=category(id,model);
             if (group && !model.includes(key)) sets[group].add(model);
           }
-          if (account && data.has_more) return finish(error);
+          if (id!=='claude' && data.has_more) return finish(error);
           const next=id==='gemini'?data.nextPageToken:id==='claude' && data.has_more?data.last_id:null;
           if (next && typeof next==='string' && next.length<=4096) return page(next);
-          if (next || (id==='claude' && data.has_more) || (!sets.chat.size && !sets.image.size)) return finish(error);
-          if (account ? customAccount()?.revision!==account.revision : read('credential.'+id)!==key) return finish('密钥已更换，请重新刷新。');
+          if (next || (id==='claude' && data.has_more)) return finish(error);
+          if (changed()) return finish('密钥已更换，请重新刷新。');
           const catalog={at:Date.now(),revision:account?.revision,chat:[...sets.chat].sort(),image:[...sets.image].sort()};
           if (!save('models.'+id,catalog)) return finish('列表保存失败。');
-          finish();
+          finish(sets.chat.size || sets.image.size ? undefined : '接口未返回插件支持的模型。请检查账户权限。');
         } catch { finish(error); }
       });
     } catch { finish(error); }

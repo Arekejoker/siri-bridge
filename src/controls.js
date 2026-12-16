@@ -26,6 +26,8 @@ function switchChat(opts,id) {
   const target=selectRoute({...opts,provider:reset?opts.provider:id},'chat');
   if (!target) return '请检查对话服务商。';
   if (!reset) {
+    if (modelCatalog(id)?.chat.length>1 && !listed(id,target.model,'chat'))
+      return '未切换。请在本机设置中选择具体对话模型。';
     const problem=routeProblem(target,'chat');
     if (problem) return '未切换。'+problem;
   }

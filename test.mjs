@@ -9,7 +9,7 @@ const cfg = JSON.parse(execFileSync('python3',['-c',
 ],{cwd:new URL('.',import.meta.url)}));
 const [main,picture] = cfg.http.script;
 const scripts = Object.fromEntries(Object.entries(cfg['script-providers']).map(([name,{payload}])=>[name,new vm.Script(payload)]));
-const defaults = Object.fromEntries(Object.entries(cfg.arguments).filter(([k])=>k!=='setupAddress').map(([k,v])=>[k,v.default??'']));
+const defaults = JSON.parse(main.argument.replace(/\$\{args\.(\w+)\|json\}/g,(_,k)=>JSON.stringify(cfg.arguments[k].default??'')));
 const chat={openai:defaults.chatRoute,deepseek:'deepseek/deepseek-flash',claude:'claude/claude-sonnet-5-5',gemini:'gemini/gemini-3.8-flash'};
 const art={openai:'openai/gpt-image-2.5-flare',gemini:'gemini/gemini-3.1-flash-image'};
 const user = content => ({type:'message',message:{role:'user',content}});
@@ -19,7 +19,7 @@ const say = text => ({output:[{type:'reasoning'},{type:'message',content:[{type:
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const img = {type:'image_url', image_url:{url:'data:image/png;base64,' + png}};
 const file = {type:'file', file:{file_data:'data:application/pdf;base64,JVBERi0xLjQK',filename:'personal.pdf'}};
-function phone() {
+function phone(mockCatalogs=true) {
   let time=1700000000000;
   const db = {};
   function run({script=main, template=script.argument, options={}, words='让千问你好', session='', ua='Siri (iPhone)', method='POST',raw,
@@ -27,9 +27,26 @@ function phone() {
     const {key=fake,deepseekKey,claudeKey,geminiKey,...argsOnly}=options;
     const vault={openai:key,deepseek:deepseekKey,claude:claudeKey,gemini:geminiKey};
     const settings={...defaults,...argsOnly};
-    const args=template?.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(settings[name]));
+    let args=template?.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(settings[name]));
+    // Inject individual route scenarios into the compiled full-version defaults.
+    if (template===main.argument) {
+      const rendered=JSON.parse(args);
+      for (const k of Object.keys(argsOnly)) if (k.endsWith('Route')) rendered[k]=argsOnly[k];
+      args=JSON.stringify(rendered);
+    }
     if (script===main && template===main.argument) assert.deepEqual(JSON.parse(args),settings);
     const calls=[], done=[], logs=[];
+    function readSlot(k) {
+      if (k in db) return db[k];
+      if (!mockCatalogs) return;
+      const id=k.split('.').at(-1);
+      if (k.startsWith('SiriBridge.v1.credential.')) return JSON.stringify(vault[id]);
+      if (k.startsWith('SiriBridge.v1.models.')) {
+        const group=field=>Object.entries(settings).filter(([k,v])=>k.endsWith('Route') &&
+          (k==='imageRoute')===field && v.startsWith(id+'/')).map(([,v])=>v.slice(id.length+1));
+        return JSON.stringify({chat:[chat[id]?.split('/')[1],...group(false)],image:group(true)});
+      }
+    }
     const requestUrl=urlOverride || url+(session?session+'/':'')+'responses';
     if(script.match)assert.match(requestUrl,new RegExp(script.match));
     scripts[script.name].runInNewContext({
@@ -37,7 +54,7 @@ function phone() {
       Date:class extends Date {static now(){return time}},
       $request:{url:requestUrl,method,body:JSON.stringify(body),headers:{'User-Agent':ua,Authorization:'phone-secret',Cookie:'phone-cookie'}},
       $argument:badArgs?'broken':args,
-      $persistentStore:{read:k=>db[k]??(k.startsWith('SiriBridge.v1.credential.')?JSON.stringify(vault[k.split('.').at(-1)]):undefined),write:(v,k)=>{if(!write)return false;db[k]=v;return true}},
+      $persistentStore:{read:readSlot,write:(v,k)=>{if(!write)return false;db[k]=v;return true}},
       $httpClient:{post:(c,cb)=>{
         assert.equal(c['auto-redirect'],false);
         calls.push(JSON.parse(JSON.stringify(c)));
@@ -65,6 +82,8 @@ function phone() {
   return {run,db,advance:ms=>{time+=ms},expire:()=>{time+=600001},nextDay:()=>{time+=86400000}};
 }
 test('one extension plus local settings, local payloads, no key in download, all optional uploads off',()=>{
+  assert.equal(main.argument,cfg.http.script[2].argument);
+  assert.equal(defaults.chatRoute,'openai/gpt-6.3-astra');
   assert.deepEqual(cfg.http.mitm,['siribridge.invalid','prod-yabuli.qianwen.com']);
   for(const p of Object.values(cfg['script-providers']))assert.deepEqual(Object.keys(p),['payload']);
   assert(!Object.keys(defaults).some(k=>/key$/i.test(k)));
@@ -685,7 +704,7 @@ const local=cfg.http.script[2];
 const origin='https://siribridge.invalid';
 const settingsHeaders={Origin:origin,'X-SiriBridge':'local','Content-Type':'application/json'};
 function settingsDevice(options={},template=local.argument) {
-  const device=phone();
+  const device=phone(false);
   const requests=[];
   function settings(data, pages=[], headers=settingsHeaders, failWrite=false) {
     const replies=[];
@@ -713,9 +732,10 @@ function settingsDevice(options={},template=local.argument) {
   }
   return {...device,settings,requests};
 }
-test('native model parameters are dropdowns and the local settings page masks input',()=>{
+test('model dropdowns are local only and the local settings page masks input',()=>{
   assert.deepEqual(Object.keys(defaults),['chatRoute','composeRoute','visionRoute','pdfRoute','imageRoute','webRoute','memoryRoute','showSource','style','rates']);
-  for(const k of Object.keys(defaults).slice(0,7)) {
+  for(const k of Object.keys(defaults).slice(0,6)) assert(!cfg.arguments[k]);
+  for(const k of ['memoryRoute']) {
     const f=cfg.arguments[k];
     assert.equal(f.type,'select');
     assert(f.options.length>=2 && f.options.some(o=>o.value===f.default));
@@ -747,13 +767,13 @@ test('runtime choices are applied on the next query, survive failed refresh, and
   assert.deepEqual([live(result,'openai'),live(result,'openai','imageRoute')],[['gpt-6-abc'],['gpt-image-3']]);
   assert(settings({action:'choose',values:{chatRoute:'openai/gpt-made-up'}}).error);
   assert(!settings({action:'choose',values:{chatRoute:'openai/gpt-6-abc',imageRoute:'openai/gpt-image-3'}}).error);
-  const failed=settings({action:'refresh'},[{code:401}]);
-  assert.match(failed.error,/权限/);
+  const failed=settings({action:'refresh'},[{code:503}]);
+  assert.match(failed.error,/完整列表/);
   assert.equal(failed.controls[0].selected,'openai/gpt-6-abc');
   const reply=run();
   assert.equal(reply.request.model,'gpt-6-abc');
   assert.equal(reply.calls[0].headers.Authorization,'Bearer sk-local-only');
-  assert.equal(run({options:{chatRoute:'openai/gpt-6.2-sol'}}).request.model,'gpt-6.2-sol');
+  assert.equal(run({options:{chatRoute:'openai/gpt-6.2-sol'}}).calls.length,0);
   assert.equal(confirmed(run,{words:'画一只猫'}).request.model,'gpt-image-3');
   settings({action:'remove'});
   assert.equal(run().calls.length,0);
@@ -828,6 +848,8 @@ test('per-task settings validate as a batch, respect native changes, and clear w
   const choose=values=>settings({action:'choose',values});
   settings({action:'saveKey',key:'sk-local-only'});
   settings({action:'saveKey',id:'claude',key:keys.claudeKey});
+  settings({action:'refresh',id:'openai'},[{data:[{id:'gpt-6.3-astra'}]}]);
+  settings({action:'refresh',id:'claude'},[{data:[{id:'claude-sonnet-5-5'}]}]);
   for(const bad of [{pdfRoute:chat.deepseek},{visionRoute:'deepseek/deepseek-v4-pro'},
     {imageRoute:chat.gemini},{webRoute:chat.claude},{memoryRoute:'last100'},{unknown:'off'}]){
     assert(choose({composeRoute:chat.claude,...bad}).error);
@@ -868,6 +890,9 @@ test('guided control list restricts provider, supported tasks and stored choices
   assert(list.controls.every(c=>c.options.every(o=>!o.value.includes('/') || o.value.startsWith('deepseek/'))));
   assert.equal(settings({action:'load',id:'openai'}).status,400);
   assert(settings({action:'choose',values:{imageRoute:art.gemini}}).error);
+  assert(settings({action:'choose',values:{composeRoute:'inherit'}}).error);
+  settings({action:'saveKey',id:'deepseek',key:keys.deepseekKey});
+  settings({action:'refresh',id:'deepseek'},[{data:[{id:'deepseek-flash'}]}]);
   assert(!settings({action:'choose',values:{composeRoute:'inherit'}}).error);
   const ua='WritingTools';
   assert.equal(run({template,options,ua,result:ds}).request.model,'deepseek-flash');
@@ -905,35 +930,36 @@ test('native help, missing-key prompt and tile before and after refresh point to
 });
 
 const endpoint='https://relay.example.org/api/v1';
-const customSetup={action:'saveKey',id:'custom',base:endpoint+'/',api:'chat',key:'relay-fixture-only',model:'org/model-1:fast'};
-const customChat={chatRoute:'custom/@local'};
+const customSetup={action:'saveKey',id:'custom',base:endpoint+'/',api:'chat',key:'relay-fixture-only'};
+const customChat={chatRoute:'custom/org/model-1:fast'};
+const listCustom=settings=>settings({action:'refresh',id:'custom'},[{data:[{id:'org/model-1:fast'}]}]);
 test('exactly four built-in providers and one custom slot, with no credential fields in the override',()=>{
   const {settings,run,requests}=settingsDevice();
   const state=settings({action:'load'});
   assert.deepEqual(state.providers.map(p=>p.name),['OpenAI','Anthropic','Gemini','DeepSeek','自定义']);
-  assert.deepEqual(state.controls.filter(c=>c.options.some(o=>o.value.startsWith('custom/'))).map(c=>c.field),
-    ['chatRoute','composeRoute']);
+  assert(!state.controls.some(c=>c.options.some(o=>o.value.includes('/'))));
   const missing=run({options:customChat});
   assert.equal(missing.calls.length,0);
   assert.match(missing.fields.content,/自定义/);
   const saved=settings(customSetup);
   assert.equal(saved.config.base,endpoint);
-  assert.equal(saved.config.model,customSetup.model);
+  assert(!saved.config.model);
   assert(!JSON.stringify(saved).includes(customSetup.key));
   assert.equal(requests.length,0);
   assert(!settings({action:'choose',values:{visionRoute:'custom/@local'}}).controls.find(c=>c.field==='visionRoute').selected.startsWith('custom/'));
-  assert.equal(run().calls[0].url,'https://api.openai.com/v1/responses');
+  assert.equal(run().calls.length,0);
 });
 test('custom chat and writing use only their own key, with no attachments or special provider fields',()=>{
   const {settings,run}=settingsDevice();
   settings(customSetup);
+  listCustom(settings);
   assert(!settings({action:'choose',values:{...customChat,composeRoute:'inherit'}}).error);
   const result={...ds,model:'org/actual:free'};
   for(const ua of ['Siri','WritingTools']){
     const r=run({ua,result});
     assert.equal(r.calls[0].url,endpoint+'/chat/completions');
     assert.equal(r.calls[0].headers.Authorization,'Bearer '+customSetup.key);
-    assert.equal(r.request.model,customSetup.model);
+    assert.equal(r.request.model,'org/model-1:fast');
     assert.equal(r.request.thinking,undefined);
     assert.equal(r.request.messages.at(-1).role,'user');
     assert.equal(r.fields.content || r.fields.body,'蓝色');
@@ -977,6 +1003,8 @@ test('custom account changes cannot redirect saved credentials, retain model lis
   settings({action:'saveKey',id:'openai',key:'sk-local-only'});
   assert(settings({...customSetup,key:'sk-local-only'}).error);
   const first=settings(customSetup);
+  listCustom(settings);
+  settings({action:'refresh',id:'openai'},[{data:[{id:'gpt-6.3-astra'}]}]);
   const next={...customSetup,base:'https://second.example.org:8443/compatible/v1',revision:first.config.revision};
   for(const key of ['',customSetup.key,'sk-local-only'])assert(settings({...next,key}).error);
   const options={...customChat,memoryRoute:'last4'};
@@ -990,9 +1018,12 @@ test('custom account changes cannot redirect saved credentials, retain model lis
   assert(!JSON.stringify(second).includes('vendor/specific'));
   assert(!JSON.stringify(second).includes('relay-second-fixture'));
   const changed=run({options,session,result:ds});
-  assert.equal(changed.calls[0].url,next.base+'/chat/completions');
-  assert.equal(changed.calls[0].headers.Authorization,'Bearer relay-second-fixture');
-  assert(!JSON.stringify(changed.calls).includes('private chat'));
+  assert.equal(changed.calls.length,0);
+  listCustom(settings);
+  const verified=run({options,session,result:ds});
+  assert.equal(verified.calls[0].url,next.base+'/chat/completions');
+  assert.equal(verified.calls[0].headers.Authorization,'Bearer relay-second-fixture');
+  assert(!JSON.stringify(verified.calls).includes('private chat'));
   assert(settings({...next,key:'stale-new-key'}).error);
   assert(!settings({action:'remove',id:'custom'}).hasKey);
   assert.equal(run({options}).calls.length,0);
@@ -1009,7 +1040,7 @@ test('malformed bases, model IDs and formats never trigger a custom request',()=
     assert(settings({...customSetup,...invalid}).error);
   assert.equal(requests.length,0);
 });
-test('custom guided installation starts with local setup, restricts tasks and handles manual model edits',()=>{
+test('custom guided installation starts with local setup, restricts tasks and rejects manual model edits',()=>{
   const template=execFileSync('python3',['-B','-c',
     "from build_site import OUT,preset,yaml; doc=yaml.safe_load(OUT.read_bytes()); print(yaml.safe_load(preset(doc,'custom','自定义',['compose']))['http']['script'][0]['argument'])"
   ],{cwd:new URL('.',import.meta.url),encoding:'utf8'}).trim();
@@ -1022,10 +1053,48 @@ test('custom guided installation starts with local setup, restricts tasks and ha
   assert.equal(run({template,options}).calls.length,0);
   const saved=settings(customSetup);
   const edit=settings({...customSetup,model:'vendor/new-id',key:'',revision:saved.config.revision});
-  assert(!edit.error);
+  assert(edit.error);
+  settings({action:'refresh',id:'custom'},[{data:[{id:'vendor/new-id'}]}]);
+  assert(!settings({action:'choose',values:{chatRoute:'custom/vendor/new-id'}}).error);
   const r=run({template,options,ua:'WritingTools',result:ds});
   assert.equal(r.request.model,'vendor/new-id');
   assert.equal(r.calls[0].headers.Authorization,'Bearer '+customSetup.key);
   const echo=run({template,options,result:{choices:[{finish_reason:'stop',message:{content:customSetup.key}}]}});
   assert(!echo.fields.content.includes(customSetup.key));
+});
+
+test('only live models can be chosen, and empty lists, changed keys and revoked access fail closed',()=>{
+  const {settings,run,db}=settingsDevice();
+  const choose=value=>settings({action:'choose',values:{chatRoute:value}});
+  const refresh=page=>settings({action:'refresh',id:'openai'},[page]);
+  const list={data:[{id:'gpt-6-abc'},{id:'gpt-image-example'}]};
+  const models=state=>state.controls.flatMap(c=>c.options.filter(o=>o.value.includes('/')));
+  db['SiriBridge.v1.models.openai']=JSON.stringify({chat:['gpt-6.3-astra'],image:[]});
+  assert.equal(models(settings({action:'load'})).length,0);
+  assert(choose(chat.openai).error);
+  const saved=settings({action:'saveKey',key:'sk-local-only'});
+  assert.equal(models(saved).length,0);
+  assert.equal(run().calls.length,0);
+  assert.equal(models(refresh({code:500})).length,0);
+  const first=refresh(list);
+  assert(models(first).every(o=>o.live && /^openai\/gpt-(6-abc|image-example)$/.test(o.value)));
+  assert(choose(chat.openai).error);
+  assert(!choose('openai/gpt-6-abc').error);
+  assert.equal(run().request.model,'gpt-6-abc');
+  const fewer=refresh({data:[{id:'gpt-6-other'}]});
+  assert.equal(fewer.controls[0].selected,'off');
+  assert(choose('openai/gpt-6-abc').error);
+  assert.equal(run().calls.length,0);
+  assert.equal(models(refresh({data:[]})).length,0);
+  for (const code of [401,403]) {
+    refresh(list);
+    assert.equal(models(refresh({code})).length,0);
+    assert.equal(run().calls.length,0);
+  }
+  refresh(list);
+  assert.equal(models(settings({action:'saveKey',key:'sk-new-local-fixture'})).length,0);
+  assert(choose('openai/gpt-6-abc').error);
+  refresh(list);
+  assert.equal(models(settings({action:'remove'})).length,0);
+  assert(choose('openai/gpt-6-abc').error);
 });

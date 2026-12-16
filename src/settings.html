@@ -35,11 +35,11 @@ __ADDRESS_CSS__
 <div id="panel" hidden>
 <section>
 <label for="service" style="margin:0">密钥管理</label><select id="service"></select>
-<p>下方每项功能可单独选择模型。</p>
+<p>保存密钥后自动读取模型。可依次添加多家服务商，再为不同功能选模型。</p>
 <div class="flex"><h2 id="name">API 密钥</h2><span id="badge"></span></div>
 <div id="privacy">
 <p><strong>本机设置</strong> · 密钥保存在当前代理客户端的脚本存储中，不上传给插件作者或下载站。</p>
-<p>刷新模型或调用 API 时，插件会把密钥发给对应的模型服务商用于验证。</p>
+<p>保存密钥并读取列表、手动刷新或调用 API 时，插件会把密钥发给对应的模型服务商用于验证。</p>
 <details><summary>密钥如何保存？</summary>
 <p>密钥以明文保存在本机，未使用系统钥匙串。其他能访问脚本存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p>
 </details>
@@ -52,24 +52,23 @@ __ADDRESS_CSS__
 <label for="base">接口基础地址（Base URL）</label>
 <input id="base" type="url" placeholder="https://你的域名/v1" maxlength="512" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
 <p>按服务商说明保留版本路径，不要加 /chat/completions 或 /responses。仅支持 HTTPS 域名。</p>
-<label for="model">模型 ID（可选）</label>
-<input id="model" placeholder="厂商名/模型名" maxlength="160" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
-<p>可先留空，保存后点「刷新模型」，在下方选择。无法刷新时在这里手填。自定义接口仅用于对话和写作。</p>
+<p>服务需支持 /models 列表。自定义接口仅用于对话和写作。</p>
 <label for="key">专用 API Key</label>
 <p>此地址将收到密钥和你交给它的文字。请核对域名，勿使用其他服务商的密钥。</p>
 </div>
 <input id="key" aria-describedby="privacy" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048" aria-label="API 密钥" placeholder="粘贴完整 API Key">
 <p>保存后不再显示完整密钥。</p>
-<button id="saveKey" class="action">保存到本机</button>
+<button id="saveKey" class="action">保存并读取模型</button>
 </div>
 <div class="flex" id="manage"><button id="replace">更换密钥</button><button id="delete">移除密钥</button></div>
 <div class="flex"><small id="time"></small><button id="refresh" style="flex-shrink:0">↻ 刷新模型</button></div>
 </section>
 <section id="models">
 <h2>功能与模型</h2>
-<p>选模型即开启，选「关闭」就停用。跟随默认模型的功能会随对话设置一起变更。</p>
+<p>只显示已配置账户返回的型号。选模型即开启，选「关闭」停用。</p>
+<p id="empty"></p>
 <div id="controls"></div>
-<p>保存后下次请求生效。使用 Stash 时，修改覆写参数会取代这里对该项的选择。</p>
+<p>选择后请点保存，下次请求生效。</p>
 <button id="choose" class="action">保存模型选择</button>
 <button id="reset">恢复默认选项</button>
 </section>
@@ -88,18 +87,14 @@ function notify(text,bad=false) {
   el('message').classList.toggle('error',bad);
 }
 function hints() {
-  const first=el('controls').querySelector('[name=chatRoute]').value;
+  const chat=el('controls').querySelector('[name=chatRoute]').value;
   for (const select of el('controls').querySelectorAll('select')) {
-    const value=select.value==='inherit'?first:select.value;
-    const [id,model]=value.split('/');
-    const provider=current.providers.find(p=>p.id===id);
-    const hint=select.parentElement.querySelector('.warning');
-    hint.textContent=select.value==='inherit' && first==='off'?'默认对话已关闭，请单独选模型。':
-      (value==='custom/@local' && provider?.hasKey && !current.customModelSet)?
-      '请刷新自定义模型并选择具体型号，或编辑配置手填模型 ID。':
-      (id==='custom' && ['pdfRoute','visionRoute'].includes(select.name))?'自定义接口不接收附件，请另选模型。':
-      (select.name==='pdfRoute' && id==='deepseek' || select.name==='visionRoute' && /^deepseek-v4-pro/.test(model))?
-      '该模型不支持此功能，请换一个。':provider && !provider.hasKey?'请先在上方保存 '+provider.name+' 密钥。':'';
+    const inherit=select.querySelector('option[value=inherit]');
+    if (!inherit) continue;
+    const compatible=!!chat && chat!=='off' && [...select.options].some(o=>o.value===chat);
+    inherit.disabled=!compatible;
+    select.parentElement.querySelector('.warning').textContent=
+      select.value==='inherit' && !compatible?'请先选兼容的默认对话模型，或为此项单独选择。':'';
   }
 }
 function render(state,draft) {
@@ -112,12 +107,10 @@ function render(state,draft) {
   el('customFields').hidden=!custom;
   el('format').value=state.config?.api || 'chat';
   el('base').value=state.config?.base || '';
-  el('model').value=state.config?.model || '';
   el('key').placeholder=state.config?'同一地址留空可保留原密钥':'粘贴完整 API Key';
   el('customSummary').hidden=!state.config;
   el('customSummary').textContent=state.config ?
-    [state.config.base,el('format').selectedOptions[0].textContent,state.config.model || '在下方选择型号'].join(' · '):'';
-  el('saveKey').textContent=custom?'保存自定义接口':'保存到本机';
+    [state.config.base,el('format').selectedOptions[0].textContent].join(' · '):'';
   el('delete').textContent=custom?'移除自定义接口':'移除密钥';
   el('badge').style.color=state.hasKey?'var(--green)':'var(--muted)';
   el('badge').textContent=state.hasKey?'已保存':'未设置';
@@ -126,44 +119,44 @@ function render(state,draft) {
   el('manage').hidden=!state.hasKey;
   el('replace').textContent=custom?'编辑配置':'更换密钥';
   el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):
-    custom?'刷新会请求已保存地址的 /models。':'内置推荐已就绪。保存密钥后可获取账户可见的型号。';
+    state.hasKey?'暂未取得列表，请刷新模型。':'保存密钥后自动读取。';
+  const ready=state.controls.some(c=>c.options.some(o=>o.live));
+  el('empty').hidden=ready;
+  el('empty').textContent=state.hasKey?'尚无可选型号，请刷新模型或检查密钥权限。':'请先在上方保存 API Key。';
+  el('choose').hidden=!ready;
   el('controls').replaceChildren();
   for (const c of state.controls) {
     const label=document.createElement('label'), select=document.createElement('select');
     label.textContent=c.title;
     select.name=c.field;
-    const live=c.options.some(o=>o.live);
-    const groups=new Map();
-    for (const o of c.options) {
-      const option=new Option(o.label,o.value);
-      if (!live || !o.value.includes('/')) { select.add(option); continue; }
-      const title=o.live?'接口返回':'内置与已选';
-      if (!groups.has(title)) {
-        const group=document.createElement('optgroup');
-        group.label=title;
-        groups.set(title,group);
-      }
-      groups.get(title).append(option);
+    label.hidden=!ready;
+    const empty=c.field!=='memoryRoute' && !c.options.some(o=>o.live);
+    if (empty && !c.pending && c.selected==='off') select.dataset.empty='true';
+    if (c.pending) {
+      const placeholder=new Option('待选择','');
+      placeholder.disabled=true;
+      select.add(placeholder);
     }
-    for (const title of ['接口返回','内置与已选']) {
-      if (groups.has(title)) select.append(groups.get(title));
-    }
-    const value=draft?.[c.field] ?? c.selected;
-    select.value=c.options.some(o=>o.value===value)?value:c.selected;
+    for (const o of c.options) select.add(new Option(o.label,o.value));
+    const value=draft?.[c.field];
+    select.value=c.options.some(o=>o.value===value)?value:(c.pending?'':c.selected);
     select.onchange=hints;
     const help=document.createElement('small'), warn=document.createElement('small');
-    help.textContent=c.description;
+    help.textContent=empty?'已读取的列表中没有适用的型号。':c.description;
     warn.className='warning';
     label.append(select,help,warn);
     el('controls').append(label);
   }
   hints();
-  el('reset').hidden=!state.controls.some(c=>c.selected!==c.base);
+  el('reset').hidden=!ready || !state.controls.some(c=>c.selected!==c.base);
   el('panel').hidden=false;
 }
 // Only send edited rows. A native change to an untouched task must survive an open tab.
 const choices=()=>Object.fromEntries([...document.querySelectorAll('#controls select')]
-  .filter(x=>current.controls.find(c=>c.field===x.name)?.selected!==x.value)
+  .filter(x=>{
+    const field=current.controls.find(c=>c.field===x.name);
+    return x.value && (field.pending || field.selected!==x.value);
+  })
   .map(x=>[x.name,x.value]));
 async function call(action,data={}) {
   if (busy) return;
@@ -171,6 +164,7 @@ async function call(action,data={}) {
   if (!['saveKey','load'].includes(action) && el('key').value) return notify('请先保存密钥。',true);
   busy=true;
   const id=el('service').value;
+  let refreshAfterSave=false;
   document.querySelectorAll('button,select,input').forEach(x=>x.disabled=true);
   notify(action==='refresh'?'正在读取模型列表…':'处理中…');
   try {
@@ -178,23 +172,28 @@ async function call(action,data={}) {
       headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data})});
     if (!res.ok) throw Error();
     const state=await res.json();
-    if (state.error) { el('service').value=current?.id || ''; notify(state.error,true); return; }
+    if (state.error) {
+      if (action==='refresh' || action==='choose') render(state,choices());
+      el('service').value=current?.id || '';
+      notify(state.error,true);
+      return;
+    }
     const draft=choices();
-    if (action==='remove' || (action==='saveKey' && state.config?.revision!==current?.config?.revision)) {
-      for(const [k,v] of Object.entries(draft)) if(v.startsWith('custom/')) delete draft[k];
+    if (action==='remove' || action==='saveKey') {
+      for(const [k,v] of Object.entries(draft)) if(v.startsWith(id+'/')) delete draft[k];
     }
     render(state,['choose','reset'].includes(action)?null:draft);
-    if(action==='saveKey' && state.config) return notify(state.config.model?
-      '接口已保存。请在下方选择自定义模型并保存。':'接口已保存。请刷新模型，在下方选型号并保存。');
-    notify(({reset:'已恢复默认选项。',load:'',saveKey:'密钥已保存。可点「刷新模型」核对列表。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'列表已更新。请选择型号后保存。'})[action]);
+    refreshAfterSave=action==='saveKey';
+    notify(({reset:'已恢复默认选项。',load:'',saveKey:'密钥已保存。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'已读取模型，请在下方选择并保存。'})[action]);
   } catch {
     el('service').value=current?.id || '';
     notify('无法读取本机设置。检查代理连接和插件版本后重新打开此页。',true);
   } finally {
     busy=false;
-    document.querySelectorAll('button,select,input').forEach(x=>x.disabled=false);
+    document.querySelectorAll('button,select,input').forEach(x=>x.disabled=x.dataset.empty==='true');
     el('refresh').disabled=!current?.hasKey;
   }
+  if (refreshAfterSave) return call('refresh');
 }
 el('service').onchange=()=>{el('key').value='';call('load')};
 el('replace').onclick=()=>{
@@ -207,11 +206,11 @@ el('delete').onclick=()=>{if(confirm('移除此服务商的密钥和列表缓存
 el('saveKey').onclick=()=>{
   const key=el('key').value.trim();
   if (current.id==='custom') {
-    const base=el('base').value.trim(), api=el('format').value, model=el('model').value.trim();
+    const base=el('base').value.trim(), api=el('format').value;
     if (!base || (!key && !current.config)) return notify('请填写 HTTPS 基础地址和专用密钥。',true);
-    if (!confirm('请确认自定义服务地址为 '+base+' 。此服务将收到专用密钥和交给它的文字。修改服务或密钥后，所有使用自定义的配置将改用新服务，并清除会话记忆。')) return;
+    if (!confirm('请确认自定义服务地址为 '+base+' 。保存后会立即向该服务发送专用密钥，读取模型列表。更换服务或密钥后请重新选择模型。')) return;
     el('key').value='';
-    return call('saveKey',{base,api,model,key,revision:current.config?.revision});
+    return call('saveKey',{base,api,key,revision:current.config?.revision});
   }
   if (!key) return notify('请先粘贴 API 密钥。',true);
   if (current.hasKey && !confirm('更换密钥会清空本服务商的列表缓存，并清除会话记忆和待确认绘图。继续吗？')) return;

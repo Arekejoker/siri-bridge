@@ -4,7 +4,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from build import ROOT, source
+from build import ROOT, source, model_fields
 
 CLIENTS = {
     'shadowrocket': ('Shadowrocket', 'shadowrocket.sgmodule'),
@@ -75,6 +75,7 @@ def build_clients(doc, dest, base):
     folder = dest / 'clients'
     folder.mkdir(exist_ok=True)
     defaults = {k:v.get('default','') for k,v in doc['arguments'].items() if k != 'setupAddress'}
+    defaults.update({k: spec['default'] for k, spec in model_fields().items()})
     result = {}
     scripts = {}
     for client, (name, filename) in CLIENTS.items():

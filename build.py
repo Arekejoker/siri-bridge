@@ -19,6 +19,10 @@ SCRIPTS = {
 def source(name):
     return (ROOT / 'src' / name).read_text(encoding='utf-8').strip()
 
+def model_fields():
+    fields = yaml.safe_load(source('form.yaml'))['arguments']
+    return {k: v for k, v in fields.items() if k.endswith('Route') and k != 'memoryRoute'}
+
 def build():
     metadata = yaml.safe_load(source('form.yaml'))
     catalog = metadata.pop('catalog')
@@ -48,16 +52,19 @@ def build():
             raise ValueError('Never set a credential default')
     # Only the native parameter sheet needs directions to the local page.
     models = {k: v for k, v in fields.items() if k.endswith('Route')}
+    # Stash's static sheet cannot know the user's live catalog. Only expose non-model inputs.
+    routes = {k: fields.pop(k)['default'] for k in model_fields()}
     metadata['homepage'] = metadata['openUrl']
     # Display only. Never interpolate an editable address into script arguments.
     metadata['arguments'] = {
         'setupAddress': dict(type='input', title='本机设置网址 · 长按复制',
                              default=metadata['openUrl'],
-                             description='仅供复制，勿填密钥。启用后用 Safari 打开，或点首页「SiriBridge · 配置 API Key ↗」卡片。密钥保存在本机，不上传给作者。'),
+                             description='仅供复制，勿填密钥。请在本机网页保存密钥并选择模型。启用后用 Safari 打开，或点首页「SiriBridge · 配置 API Key ↗」卡片。密钥保存在本机，不上传给作者。'),
         **fields,
     }
     form = yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True, width=500).strip()
-    pairs = ['"' + name + '":${args.' + name + '|json}' for name in fields]
+    pairs = [json.dumps(k) + ':' + json.dumps(v) for k, v in routes.items()]
+    pairs += ['"' + name + '":${args.' + name + '|json}' for name in fields]
     rules = source('rules.yaml').replace('__ARGS__', "'{" + ','.join(pairs) + "}'")
     license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8').strip()
     parts = [indent(license_text, '# '), form, '', rules]

@@ -31,10 +31,10 @@
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 8 5 5 5-5"/></svg>
       </label>
       <div class="info" aria-live="polite">
-        <div class="pair"><span>默认模型</span><b id="model"></b></div>
+        <div class="pair"><span>模型</span><b id="model"></b></div>
         <div class="pair"><span>只需填写</span><b id="field"></b></div>
       </div>
-      <p class="note" id="customHelp" hidden>支持 OpenAI 兼容的 Chat Completions 和 Responses。仅用于对话和写作。请使用可信的 HTTPS 接口及独立密钥。</p>
+      <p class="note" id="customHelp" hidden>支持 OpenAI 兼容的 Chat Completions 和 Responses。须支持 /models，仅用于对话和写作。请使用可信的 HTTPS 接口及独立密钥。</p>
       <details id="keyHelp">
         <summary>还没有密钥？</summary>
         <p>打开官方控制台，登录后创建一个专用 API Key，妥善保存。聊天订阅和 API 额度分开，请先核对费用。</p>
@@ -45,7 +45,7 @@
     </section>
     <section id="features" hidden>
       <h1 tabindex="-1">文字问答已选好</h1>
-      <p>选择初始设置，导入后可在 Stash 或本机设置页为每项功能单独选模型。</p>
+      <p>选择初始设置，导入后在本机设置页为每项功能单独选模型。</p>
       <div id="options"></div>
       <p class="note" id="limits"></p>
       <div class="actions"><button class="back">上一步</button><button class="primary" id="continue">先用文字问答</button></div>
@@ -59,7 +59,7 @@
       <ol class="guide">
         <li>停用其他 Siri 覆写，再导入这份配置。</li>
         <li>启用覆写并保持 Stash 连接，确认脚本和 MitM 开启。只信任本机生成的 CA。</li>
-        <li>点 Stash 首页的 SiriBridge 卡片，或点下方「配置 API Key」，保存 <b id="keyName"></b>。点「刷新模型」后选择型号并保存。</li>
+        <li>点 Stash 首页的 SiriBridge 卡片，或点下方「配置 API Key」，保存 <b id="keyName"></b>。等列表加载后选择型号并保存。</li>
       </ol>
       <p class="note" id="consent"></p>
       <div class="actions"><button class="back">上一步</button><a id="open" class="primary">1 · 用 Stash 导入 ↗</a></div>
