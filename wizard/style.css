@@ -42,9 +42,8 @@ details{font-size:14px}details p{margin-bottom:8px}
 .note{margin:14px 0 0;line-height:1.65}
 .option{position:relative;cursor:pointer;justify-content:space-between;padding:10px 0;font-size:15px;border-bottom:1px solid var(--rule)}
 .option small{display:block;margin-top:2px}
-.option input{appearance:none;-webkit-appearance:none;flex:none;margin:0;border:0;background:var(--off);width:44px;height:26px;border-radius:20px;position:relative;cursor:pointer}
-.option input:after{content:'';position:absolute;top:3px;left:3px;background:white;width:20px;height:20px;border-radius:50%;box-shadow:0 2px 4px #03113b24}
-.option input:checked{background:var(--primary)}.option input:checked:after{left:21px}
+.option{align-items:stretch;flex-direction:column;gap:6px}
+.option select{appearance:auto;-webkit-appearance:menulist;height:44px;padding:0 10px;border:1px solid var(--rule);background:var(--base);font-size:16px}
 .guide{padding:0 0 0 1.5em;font-size:14px;margin:18px 0}.guide li{margin-bottom:9px;padding-left:4px}.guide li::marker{color:var(--accent);font-weight:700}
 .secondary{justify-content:center;gap:23px;font-size:14px}
 #copied:empty,#extraHelp:empty{display:none}

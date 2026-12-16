@@ -3,7 +3,7 @@ import json
 import re
 import yaml
 
-from build_site import DEST, FEATURES, OUT, PROVIDERS, ROOT
+from build_site import DEST, FEATURES, OUT, PROVIDERS, ROOT, KEY_LINKS
 
 
 def check_site(directory=DEST):
@@ -20,9 +20,8 @@ def check_site(directory=DEST):
     body = base.split(marker, 1)[1]
     files = set()
     for name, info in catalog['providers'].items():
-        image, model, url = PROVIDERS[name]
-        assert info['keys'] == url
-        assert info['model'] == template['arguments'][model]['default']
+        assert info['keys'] == KEY_LINKS[name]
+        assert info['model'] == PROVIDERS[name]['chat'][0]['value']
         allowed = {'memory', 'compose', 'vision'}
         if name != 'deepseek':
             allowed.add('pdf')
@@ -44,7 +43,7 @@ def check_site(directory=DEST):
             assert obj['http']['mitm'] == template['http']['mitm']
             assert obj['tiles'] == template['tiles']
             selected = {f for i,f in enumerate(info['features']) if mask & (1 << i)}
-            visible = [model] + ([image] if 'image' in selected else [])
+            visible = [k for k in template['arguments'] if k=='chatRoute' or k[:-5] in allowed]
             assert list(obj['arguments']) == visible
             assert all(spec['type']=='select' and spec['options'] for spec in obj['arguments'].values())
             arg = obj['http']['script'][0]['argument']
@@ -53,13 +52,19 @@ def check_site(directory=DEST):
             opts = json.loads(re.sub(r'\$\{args\.(\w+)\|json\}',
                               lambda m:json.dumps(obj['arguments'][m[1]]['default']),arg))
             assert not any(k.lower().endswith('key') for k in opts)
-            if 'image' in selected:
-                assert opts['imageProvider']==name
-            assert opts['guided'] and opts['chat'] and opts['provider'] == name
-            assert opts[model] == info['model']
-            assert opts['writingProvider'] == opts['mediaProvider'] == 'inherit'
-            expected = {feature for i,feature in enumerate(info['features']) if mask & (1 << i)}
-            assert {f for f in FEATURES if opts[f]} == expected
+            assert opts['guided'] and opts['guidedProvider']==name and opts['profile']==f'{name}-{mask}'
+            assert opts['chatRoute']==name+'/'+info['model']
+            for k, spec in obj['arguments'].items():
+                values = [o['value'] for o in spec['options']]
+                assert spec['default'] in values and 'off' in values
+                assert all('/' not in v or v.startswith(name+'/') for v in values)
+            assert {f for f in FEATURES if opts[f+'Route']!='off'} == selected
+            for f in selected:
+                value = opts[f+'Route']
+                if f in ('web', 'image'):
+                    assert value.startswith(name+'/')
+                else:
+                    assert value == ('last4' if f=='memory' else 'inherit')
     assert {p.name for p in (directory / 'packs').iterdir()} == files
     assert {p.name for p in directory.iterdir()} == {'packs','aoman.jpg','catalog.js','index.html',
                                                      'style.css','app.js','SiriBridge.stoverride'}

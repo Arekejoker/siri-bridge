@@ -4,42 +4,57 @@ from shutil import copyfile
 
 import yaml
 
-from build import ROOT, OUT, build
+from build import ROOT, OUT, build, source
 
 DEST = ROOT / 'out' / 'install'
-# Adding a choice here generates both its switch and the corresponding presets.
+# Adding a choice here generates both its dropdown and the corresponding presets.
 FEATURES = ('memory', 'compose', 'vision', 'pdf', 'web', 'image')
-PROVIDERS = {
-    'openai': ('imageModel', 'model', 'https://platform.openai.com/api-keys'),
-    'deepseek': (None, 'deepseekModel', 'https://platform.deepseek.com/api_keys'),
-    'claude': (None, 'claudeModel', 'https://platform.claude.com/settings/keys'),
-    'gemini': ('geminiImageModel', 'geminiModel', 'https://aistudio.google.com/apikey'),
+PROVIDERS = yaml.safe_load(source('form.yaml'))['catalog']
+KEY_LINKS = {
+    'openai': 'https://platform.openai.com/api-keys',
+    'deepseek': 'https://platform.deepseek.com/api_keys',
+    'claude': 'https://platform.claude.com/settings/keys',
+    'gemini': 'https://aistudio.google.com/apikey',
 }
 
 
 def features_for(provider):
     return [f for f in FEATURES if (provider == 'openai' or f != 'web')
-            and (PROVIDERS[provider][0] or f != 'image')
+            and ('image' in PROVIDERS[provider] or f != 'image')
             and (provider != 'deepseek' or f != 'pdf')]
 
 
 def preset(doc, service, label, selected):
     fields = doc['arguments']
-    image, model, _ = PROVIDERS[service]
-    visible = [model] + ([image] if 'image' in selected and image else [])
+    visible = {}
+    features = features_for(service)
+    for k, spec in fields.items():
+        if k != 'chatRoute' and k not in [f+'Route' for f in features]:
+            continue
+        options = [o for o in spec['options'] if '/' not in o['value'] or o['value'].startswith(service+'/')]
+        default = 'off'
+        if k == 'chatRoute' or k[:-5] in selected:
+            if k == 'memoryRoute':
+                default = 'last4'
+            elif k in ('composeRoute', 'visionRoute', 'pdfRoute'):
+                default = 'inherit'
+            else:
+                default = next(o['value'] for o in options if '/' in o['value'])
+        visible[k] = dict(spec, default=default, options=options)
+    visible['chatRoute']['description'] = '选择对话模型。简明版仅使用 ' + label + '。'
     settings = {k: v.get('default', '') for k, v in fields.items() if k not in visible}
-    settings.update(provider=service, guided=True, imageProvider=service if image else 'openai')
-    settings.update({name: name in selected for name in FEATURES})
+    settings.update(guided=True, guidedProvider=service, profile=service+'-'+str(sum(
+        1 << i for i, f in enumerate(features) if f in selected)))
     args = json.dumps(settings, ensure_ascii=False, separators=(',', ':'))[:-1]
     args += ''.join(',"' + k + '":${args.' + k + '|json}' for k in visible) + '}'
-    summary = '、'.join(['文字问答'] + [fields[k]['title'].split('（')[0] for k in selected])
+    summary = '、'.join(['文字问答'] + [fields[k+'Route']['title'].split('（')[0] for k in selected])
     header = {
         'name': 'SiriBridge · ' + label + ' 简明版',
         'desc': f"{summary}。启用后在 Safari 打开 https://siribridge.invalid/ 保存密钥，刷新模型。API 单独计费。",
         'openUrl': doc['openUrl'],
         'author': doc['author'], 'category': doc['category'], 'version': doc['version'],
         'arguments-version': 1,
-        'arguments': {k: fields[k] for k in visible},
+        'arguments': visible,
         'http': {**doc['http'], 'script': [
             {**item, 'argument': args} if 'argument' in item else item
             for item in doc['http']['script']]},
@@ -62,12 +77,12 @@ def build_site(dest=DEST):
     packs = dest / 'packs'
     packs.mkdir(exist_ok=True)
     catalog = {}
-    for option in doc['arguments']['provider']['options']:
-        service, label = option['value'], option['label']
-        _, model, link = PROVIDERS[service]
+    for service, group in PROVIDERS.items():
+        label = group['name']
         features = features_for(service)
-        catalog[service] = dict(label=label, model=doc['arguments'][model]['default'],
-                                keys=link, features=features)
+        catalog[service] = dict(label=label, model=group['chat'][0]['value'],
+                                image=group.get('image', [{}])[0].get('label'),
+                                keys=KEY_LINKS[service], features=features)
         for mask in range(1 << len(features)):
             selected = [f for bit, f in enumerate(features) if mask & (1 << bit)]
             body = preset(doc, service, label, selected)

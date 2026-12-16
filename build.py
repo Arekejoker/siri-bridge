@@ -20,12 +20,31 @@ def source(name):
     return (ROOT / 'src' / name).read_text(encoding='utf-8').strip()
 
 def build():
-    form = source('form.yaml')
-    metadata = yaml.safe_load(form)
+    metadata = yaml.safe_load(source('form.yaml'))
+    catalog = metadata.pop('catalog')
+    defaults = {k: v['chat'][0]['value'] for k, v in catalog.items()}
     fields = metadata['arguments']
     for name, spec in fields.items():
+        if name.endswith('Route'):
+            options = spec['options'] = [dict(value='off', label='关闭')]
+            if name == 'memoryRoute':
+                options.extend(dict(value=f'last{n}', label=f'最近 {n} 轮') for n in (1, 2, 4))
+                continue
+            if name in ('visionRoute', 'composeRoute', 'pdfRoute'):
+                options.append(dict(value='inherit', label='跟随默认模型'))
+            for service, group in catalog.items():
+                if name == 'webRoute' and service != 'openai' or name == 'pdfRoute' and service == 'deepseek':
+                    continue
+                for model in group.get('image' if name == 'imageRoute' else 'chat', []):
+                    if name == 'visionRoute' and model['value'].startswith('deepseek-v4-pro'):
+                        continue
+                    label = model['label']
+                    if not label.startswith(group['name']):
+                        label = group['name'] + ' · ' + label
+                    options.append(dict(value=service + '/' + model['value'], label=label))
         if name.lower().endswith('key') and 'default' in spec:
             raise ValueError('Never set a credential default')
+    form = yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True, width=500).strip()
     pairs = ['"' + name + '":${args.' + name + '|json}' for name in fields]
     rules = source('rules.yaml').replace('__ARGS__', "'{" + ','.join(pairs) + "}'")
     license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8').strip()
@@ -33,8 +52,9 @@ def build():
     for name, files in SCRIPTS.items():
         code = '\n'.join(source(file + '.js') for file in files.split())
         code = code.replace('__BRIDGE_VERSION__', metadata['version'])
+        code = code.replace('__DEFAULTS__', json.dumps(defaults))
         if name == 'SiriBridgeSettings':
-            models = {k: v['options'] for k, v in fields.items() if k.lower().endswith('model')}
+            models = {k: v for k, v in fields.items() if k.endswith('Route')}
             code = code.replace('__MODELS__', json.dumps(models, ensure_ascii=False))
             code = code.replace('__PAGE__', json.dumps(source('settings.html'), ensure_ascii=False))
         if name == 'SiriBridgePicture':

@@ -14,13 +14,14 @@ function switchTarget(s) {
 function voiceChoice(opts) {
   const s=read('voice');
   if (!s) return opts.provider;
-  if (!recent(s) || s.base!==opts.provider || !Object.prototype.hasOwnProperty.call(PROVIDERS,s.id)) {
+  if (!recent(s) || s.base!==opts.chatRoute || !Object.prototype.hasOwnProperty.call(PROVIDERS,s.id)) {
     save('voice',null);
     return opts.provider;
   }
   return s.id;
 }
 function switchChat(opts,id) {
+  if (!opts.chat) return '文字问答已关闭，请先选择默认对话模型。';
   const reset=id==='reset' || id===opts.provider;
   const target=selectRoute({...opts,provider:reset?opts.provider:id},'chat');
   if (!target) return '请检查对话服务商。';
@@ -28,7 +29,7 @@ function switchChat(opts,id) {
     const problem=routeProblem(target,'chat');
     if (problem) return '未切换。'+problem;
   }
-  if (!save('voice',reset?null:{base:opts.provider,id,at:Date.now()})) return '切换失败，请检查本机存储。';
+  if (!save('voice',reset?null:{base:opts.chatRoute,id,at:Date.now()})) return '切换失败，请检查本机存储。';
   return (reset?'已恢复默认对话服务商 ':'接下来十分钟的文字对话使用 ')+target.name+'。写作和附件设置不变。';
 }
 function drawingQuestion(text) {

@@ -1,4 +1,4 @@
-// Stash retains strings on disk. Never store authentication data or uploaded files.
+// Stash retains strings on disk. Only settings.js writes provider keys. Never save incoming credentials or attachments.
 const TTL = 600000;
 const SLOT = 'SiriBridge.v1.';
 function save(slot, data) {

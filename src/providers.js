@@ -1,24 +1,53 @@
 // Routes are fixed. Never copy an incoming header or try a second provider.
 const PROVIDERS = {
-  openai: {name:'OpenAI', model:'model', image:'imageModel'},
-  deepseek: {name:'DeepSeek', model:'deepseekModel'},
-  claude: {name:'Claude', model:'claudeModel'},
-  gemini: {name:'Gemini', model:'geminiModel', image:'geminiImageModel'}
+  openai: {name:'OpenAI'}, deepseek: {name:'DeepSeek'},
+  claude: {name:'Claude'}, gemini: {name:'Gemini'}
 };
+const DEFAULTS=__DEFAULTS__;
 const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
   !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
-function selectRoute(opts, feature) {
-  const override = feature === 'compose' ? opts.writingProvider :
-    ['vision','pdf'].includes(feature) ? opts.mediaProvider : 'inherit';
-  const id = feature === 'image' ? opts.imageProvider : override === 'inherit' ? opts.provider : override;
-  if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(PROVIDERS,id)) return null;
-  const p=PROVIDERS[id];
-  if (feature==='image' && !p.image) return null;
-  const field=feature==='image' ? p.image : p.model;
-  const base=String(opts[field] || '').trim();
-  const saved=read('choice.'+id)?.[field];
-  const model=saved?.base===base && validID(saved.id) ? saved.id : base;
-  return {id,name:p.name,key:read('credential.'+id) || '',model};
+const TASKS=['chat','compose','vision','pdf','image','web','memory'];
+function routeSlot(opts) {
+  return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
+}
+function savedRoutes(opts) {
+  const slot=routeSlot(opts), saved=read(slot) || {};
+  let changed=false;
+  for (const field of Object.keys(saved)) {
+    if (saved[field]?.base!==opts[field]) {
+      delete saved[field];
+      changed=true;
+    }
+  }
+  if (changed) save(slot,saved);
+  return saved;
+}
+function resolveRoutes(base) {
+  if (!base || typeof base.chatRoute!=='string') return null;
+  const saved=savedRoutes(base);
+  const opts={...base};
+  for (const task of TASKS) {
+    const field=task+'Route';
+    opts[field]=saved[field]?.value ?? base[field];
+    opts[task]=!!opts[field] && opts[field]!=='off';
+  }
+  opts.turns=({last1:1,last2:2,last4:4})[opts.memoryRoute];
+  opts.memory=Number.isInteger(opts.turns);
+  opts.provider=opts.chatRoute.split('/')[0];
+  return opts;
+}
+function selectRoute(opts,feature) {
+  let value=opts[feature+'Route'];
+  if (value==='inherit' && ['compose','vision','pdf'].includes(feature)) value=opts.chatRoute;
+  if (feature==='chat' && opts.chat && opts.provider!==opts.chatRoute.split('/')[0])
+    value=opts.provider+'/'+DEFAULTS[opts.provider];
+  if (typeof value!=='string') return null;
+  const [id,model,...rest]=value.split('/');
+  if (rest.length || !Object.prototype.hasOwnProperty.call(PROVIDERS,id) || !validID(model) ||
+      (opts.guided && id!==opts.guidedProvider) ||
+      (feature==='web' && id!=='openai') ||
+      (feature==='image' && !['openai','gemini'].includes(id))) return null;
+  return {id,name:PROVIDERS[id].name,key:read('credential.'+id) || '',model};
 }
 function routeProblem({id,name,key,model},feature) {
   if (!key) return '请在本机设置页 siribridge.invalid 填写 '+name+' API Key。';

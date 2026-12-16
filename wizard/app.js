@@ -48,12 +48,13 @@ function selectProvider() {
     const help = document.createElement('small');
     [name.textContent, help.textContent] = descriptions[key];
     text.append(name, help);
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.setAttribute('role', 'switch');
+    const input = document.createElement('select');
+    const choice = {memory:'最近 4 轮',image:provider.image,web:provider.model}[key] || '跟随默认模型';
+    input.add(new Option('关闭', 'off'));
+    input.add(new Option(choice, 'on'));
     input.name = key;
     input.addEventListener('change', () => {
-      mask = input.checked ? mask | (1 << bit) : mask & ~(1 << bit);
+      mask = input.value==='on' ? mask | (1 << bit) : mask & ~(1 << bit);
       updateLinks();
     });
     row.append(text, input);

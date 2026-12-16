@@ -1,155 +1,101 @@
-name: 'SiriBridge · Stash'
-desc: '先启用，再用 Safari 打开 https://siribridge.invalid/ 保存密钥和刷新模型。仅限本机，API 单独计费。'
-openUrl: 'https://siribridge.invalid/'
-version: '0.1.0-beta.4'
-author: '傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm'
-category: 'AI'
+name: SiriBridge · Stash
+desc: 选模型即启用。用 Safari 打开 https://siribridge.invalid/ 保存密钥、刷新模型。本机选择优先，API 单独计费。
+openUrl: https://siribridge.invalid/
+version: 0.1.0-beta.5
+author: 傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm
+category: AI
 arguments-version: 1
+catalog:
+  openai:
+    name: OpenAI
+    chat:
+    - value: gpt-6.3-astra
+      label: GPT-6.3 Astra
+    - value: gpt-6.2-sol
+      label: GPT-6.2 Sol
+    - value: gpt-6.1-terra
+      label: GPT-6.1 Terra
+    image:
+    - value: gpt-image-2.5-flare
+      label: GPT Image 2.5 Flare
+    - value: gpt-image-2.5-sunburst
+      label: GPT Image 2.5 Sunburst
+  deepseek:
+    name: DeepSeek
+    chat:
+    - value: deepseek-flash
+      label: DeepSeek Flash
+    - value: deepseek-v4-pro
+      label: DeepSeek V4 Pro
+  claude:
+    name: Claude
+    chat:
+    - value: claude-sonnet-5-5
+      label: Claude Sonnet 5.5
+    - value: claude-opus-5-5
+      label: Claude Opus 5.5
+  gemini:
+    name: Gemini
+    chat:
+    - value: gemini-3.8-flash
+      label: Gemini 3.8 Flash
+    - value: gemini-3.1-pro-preview
+      label: Gemini 3.1 Pro Preview
+    image:
+    - value: gemini-3.1-flash-image
+      label: Nano Banana 2
+    - value: gemini-3-pro-image
+      label: Nano Banana Pro
+    - value: gemini-3.1-flash-lite-image
+      label: Nano Banana 2 Lite
+    - value: gemini-2.5-flash-image
+      label: Nano Banana
 arguments:
-  provider:
+  chatRoute:
     type: select
-    title: '默认对话服务商'
-    description: '在本机设置页管理各家密钥。语音切换仅影响文字问答，十分钟后恢复。'
-    default: 'openai'
-    options:
-      - value: openai
-        label: OpenAI
-      - value: deepseek
-        label: DeepSeek
-      - value: claude
-        label: Claude
-      - value: gemini
-        label: Gemini
-  chat:
-    type: switch
-    title: 'Siri 文字问答'
-    default: true
-  web:
-    type: switch
-    title: 'OpenAI 联网搜索（另计费）'
-    description: '当前对话选 OpenAI 后，说「让千问联网搜索……」。仅发送本次问题，不附带历史。'
-    default: false
+    title: 默认对话模型
+    description: 选择模型即启用，关闭后普通问答交回系统。语音切换仅影响文字问答。
+    default: openai/gpt-6.3-astra
+  composeRoute:
+    type: select
+    title: 写作模型
+    description: 发送创作要求和选中文字。带附件时使用对应的识图或 PDF 模型。
+    default: 'off'
+  visionRoute:
+    type: select
+    title: 视觉识别模型
+    description: 发送本次附带的照片或截图。不会主动截屏。
+    default: 'off'
+  pdfRoute:
+    type: select
+    title: PDF 阅读模型
+    description: 实验功能。仅发送随请求附带的小型 PDF。DeepSeek 暂不支持。
+    default: 'off'
+  imageRoute:
+    type: select
+    title: 绘图模型
+    description: 单独计费。主题暂存 60 秒，确认后才生成。图片缓存 10 分钟。
+    default: 'off'
+  webRoute:
+    type: select
+    title: 联网搜索
+    description: 仅 OpenAI，可能另计费。说「让千问联网搜索……」，只发送本次问题。
+    default: 'off'
+  memoryRoute:
+    type: select
+    title: 对话记忆
+    description: 文字明文保存在本机，闲置 10 分钟失效。说「让千问清除插件记录」可清除。
+    default: 'off'
   showSource:
     type: switch
-    title: '在回答末尾显示服务商和模型'
-    description: '普通回答可选。写作正文不追加署名。绘图和联网始终提示来源。'
+    title: 在回答末尾显示服务商和模型
+    description: 普通回答可选。写作正文不追加署名。绘图和联网始终提示来源。
     default: false
-  memory:
-    type: switch
-    title: '记住同一会话的近 4 轮'
-    description: '在 Stash 本机明文保留文字，闲置 10 分钟失效。说「让千问清除插件记录」可清除。'
-    default: false
-  compose:
-    type: switch
-    title: '写作工具 · 创作'
-    description: '允许发送创作要求与选中的文字。关闭时保留系统原有处理。'
-    default: false
-  vision:
-    type: switch
-    title: '视觉智能与 Siri 图片'
-    description: '允许向识图服务发送本轮附带的照片或截图。不读取相册或主动截屏。'
-    default: false
-  pdf:
-    type: switch
-    title: 'PDF 附件（实验）'
-    description: '允许发送随请求直接附带的小型 PDF，不下载外部文件。'
-    default: false
-  image:
-    type: switch
-    title: 'AI 绘图（另计费）'
-    description: '仅确认后才调用。主题暂存在本机，60 秒失效，生成图缓存 10 分钟。关闭时保留系统处理。'
-    default: false
-  imageProvider:
-    type: select
-    title: '绘图服务商'
-    description: '仅在开启绘图时使用。确认前请核对服务商和模型。'
-    default: openai
-    options:
-      - value: openai
-        label: OpenAI
-      - value: gemini
-        label: Gemini
   style:
     type: input
-    title: '自定义对话提示词'
-    default: '用提问的语言简洁回答，先说结论，适合语音朗读。'
-  writingProvider:
-    type: select
-    title: '写作服务商'
-    default: 'inherit'
-    options:
-      - value: inherit
-        label: 跟随默认对话设置
-      - value: openai
-        label: OpenAI
-      - value: deepseek
-        label: DeepSeek
-      - value: claude
-        label: Claude
-      - value: gemini
-        label: Gemini
-  mediaProvider:
-    type: select
-    title: '图片与 PDF 服务商'
-    description: '写作或对话带有附件时，文字和附件一起发送给这里选择的服务商。'
-    default: 'inherit'
-    options:
-      - value: inherit
-        label: 跟随默认对话设置
-      - value: openai
-        label: OpenAI
-      - value: deepseek
-        label: DeepSeek
-      - value: claude
-        label: Claude
-      - value: gemini
-        label: Gemini
-  model:
-    type: select
-    title: 'OpenAI 对话'
-    default: gpt-6.3-astra
-    options:
-      - {value: gpt-6.3-astra, label: GPT-6.3 Astra}
-      - {value: gpt-6.2-sol, label: GPT-6.2 Sol}
-      - {value: gpt-6.1-terra, label: GPT-6.1 Terra}
-  deepseekModel:
-    type: select
-    title: 'DeepSeek 对话'
-    default: deepseek-flash
-    options:
-      - {value: deepseek-flash, label: DeepSeek Flash}
-      - {value: deepseek-v4-pro, label: DeepSeek V4 Pro}
-  claudeModel:
-    type: select
-    title: 'Claude 对话'
-    default: claude-sonnet-5-5
-    options:
-      - {value: claude-sonnet-5-5, label: Claude Sonnet 5.5}
-      - {value: claude-opus-5-5, label: Claude Opus 5.5}
-  geminiModel:
-    type: select
-    title: 'Gemini 对话'
-    default: gemini-3.8-flash
-    options:
-      - {value: gemini-3.8-flash, label: Gemini 3.8 Flash}
-      - {value: gemini-3.1-pro-preview, label: Gemini 3.1 Pro Preview}
-  imageModel:
-    type: select
-    title: 'OpenAI 绘图'
-    default: gpt-image-2.5-flare
-    options:
-      - {value: gpt-image-2.5-flare, label: GPT Image 2.5 Flare}
-      - {value: gpt-image-2.5-sunburst, label: GPT Image 2.5 Sunburst}
-  geminiImageModel:
-    type: select
-    title: 'Gemini 绘图'
-    default: gemini-3.1-flash-image
-    options:
-      - {value: gemini-3.1-flash-image, label: Nano Banana 2}
-      - {value: gemini-3-pro-image, label: Nano Banana Pro}
-      - {value: gemini-3.1-flash-lite-image, label: Nano Banana 2 Lite}
-      - {value: gemini-2.5-flash-image, label: Nano Banana}
+    title: 自定义对话提示词
+    default: 用提问的语言简洁回答，先说结论，适合语音朗读。
   rates:
     type: input
-    title: '可选 · 每百万 token 的估算单价（美元）'
-    description: '格式为 模型ID=输入价/输出价，多组用逗号分隔。仅计算匹配的文本接口，不含绘图、联网、缓存折扣等。'
+    title: 可选 · 每百万 token 的估算单价（美元）
+    description: 格式为 模型ID=输入价/输出价，多组用逗号分隔。仅计算匹配的文本接口，不含绘图、联网、缓存折扣等。

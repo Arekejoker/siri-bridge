@@ -53,20 +53,30 @@ with sync_playwright() as pw:
     page.wait_for_selector('#manage')
     assert page.input_value('#key') == '' and not page.is_visible('#key')
     page.click('#refresh')
-    page.wait_for_selector('option[value="gpt-6-example"]', state='attached')
-    page.select_option('select[name=model]', 'gpt-6-example')
+    page.wait_for_selector('select[name=chatRoute] option[value="openai/gpt-6-example"]', state='attached')
+    assert page.locator('#controls select').count()==7
+    page.select_option('select[name=chatRoute]', 'openai/gpt-6-example')
+    page.select_option('select[name=composeRoute]', 'inherit')
+    page.select_option('select[name=imageRoute]', 'gemini/gemini-3-pro-image')
+    page.get_by_text('请先在上方保存 Gemini 密钥。').wait_for()
     page.click('#choose')
     page.get_by_text('模型选择已保存。').wait_for()
     page.reload()
     page.wait_for_selector('#manage')
-    assert page.input_value('select[name=model]')=='gpt-6-example'
+    assert page.input_value('select[name=chatRoute]')=='openai/gpt-6-example'
+    assert page.input_value('select[name=composeRoute]')=='inherit'
+    assert page.input_value('select[name=imageRoute]')=='gemini/gemini-3-pro-image'
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.select_option('#service','gemini')
-    page.wait_for_selector('select[name=geminiImageModel]')
+    page.get_by_text('Gemini 密钥', exact=True).wait_for()
     assert page.is_visible('#key') and not page.input_value('#key')
     page.select_option('#service','openai')
     page.wait_for_selector('#manage')
     page.on('dialog',lambda dialog:dialog.accept())
+    page.click('#reset')
+    page.get_by_text('已恢复 Stash 参数。').wait_for()
+    assert page.input_value('select[name=imageRoute]')=='off'
+    assert page.input_value('select[name=chatRoute]')==opts['chatRoute']
     page.click('#delete')
     page.wait_for_selector('#key')
     assert 'sk-demo-only' not in json.dumps(db)

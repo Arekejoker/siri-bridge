@@ -15,25 +15,47 @@ function settings() {
       h['x-siribridge']!=='local' || !/^application\/json(?:;|$)/i.test(h['content-type'])) return respond({},403);
   const opts=typeof $argument==='string'?JSON.parse($argument):$argument;
   const req=typeof $request.body==='string'?JSON.parse($request.body):$request.body;
-  const available=Object.keys(PROVIDERS).filter(i=>!opts.guided || i===opts.provider);
-  const id=req.id || opts.provider;
+  const available=Object.keys(PROVIDERS).filter(i=>!opts.guided || i===opts.guidedProvider);
+  const chat=resolveRoutes(opts).provider;
+  const id=req.id || (available.includes(chat)?chat:available[0]);
   if (!available.includes(id)) return respond({},400);
   const p=PROVIDERS[id], keySlot='credential.'+id;
-  const fields=[p.model,...(p.image && (!opts.guided || opts.image)?[p.image]:[])];
-  const allowed=(field,model)=>PICKS[field].some(o=>o.value===model) ||
-    read('models.'+id)?.[field===p.model?'chat':'image']?.includes(model);
+  function controls() {
+    const saved=savedRoutes(opts);
+    const lists=Object.fromEntries(available.map(i=>[i,read('models.'+i)]));
+    const result=[];
+    for (const [field,spec] of Object.entries(PICKS)) {
+      const image=field==='imageRoute';
+      const group=image?'image':'chat';
+      const options=spec.options.filter(o=>!o.value.includes('/'));
+      const selected=saved[field]?.value ?? opts[field];
+      if (field!=='memoryRoute') {
+        let supported=false;
+        for (const service of available) {
+          const prefix=service+'/';
+          const builtins=spec.options.filter(o=>o.value.startsWith(prefix));
+          if (!builtins.length) continue;
+          supported=true;
+          const models=new Map(builtins.map(o=>[o.value,o]));
+          for (const model of lists[service]?.[group] || []) {
+            if (category(service,model)!==group ||
+                (field==='visionRoute' && /^deepseek-v4-pro/.test(model))) continue;
+            const value=prefix+model;
+            models.set(value,{value,label:models.get(value)?.label || PROVIDERS[service].name+' · '+model,live:true});
+          }
+          if (selected.startsWith(prefix) && !models.has(selected) && validID(selected.slice(prefix.length)))
+            models.set(selected,{value:selected,label:PROVIDERS[service].name+' · '+selected.slice(prefix.length)+'（已选）'});
+          options.push(...models.values());
+        }
+        if (!supported) continue;
+      }
+      result.push({field,title:spec.title,description:spec.description,base:opts[field],selected,options});
+    }
+    return result;
+  }
   function state(error) {
-    const selected=read('choice.'+id) || {};
-    const list=read('models.'+id);
-    const controls=fields.map(field=>{
-      const group=field===p.model?'chat':'image';
-      const value=selected[field];
-      return {field,group,base:opts[field],defaults:PICKS[field],models:list?.[group] || [],
-        selected:value?.base===opts[field] && validID(value.id)?value.id:''};
-    });
-    return respond({id,providers:available.map(i=>({id:i,name:PROVIDERS[i].name})),
-      hasKey:!!read(keySlot),controls,updated:list?.at,error,
-      image:opts.image?opts.imageProvider:null,chat:opts.provider});
+    return respond({id,providers:available.map(i=>({id:i,name:PROVIDERS[i].name,hasKey:!!read('credential.'+i)})),
+      hasKey:!!read(keySlot),controls:controls(),updated:read('models.'+id)?.at,error});
   }
   if (req.action==='load') return state();
   if (req.action==='refresh') {
@@ -45,7 +67,7 @@ function settings() {
     const remove=req.action==='remove';
     const key=remove?null:String(req.key||'').trim().replace(/^Bearer\s+/i,'');
     if (!remove) {
-      const problem=routeProblem({id,name:p.name,model:opts[p.model],key},'chat');
+      const problem=routeProblem({id,name:p.name,model:DEFAULTS[id],key},'chat');
       if (problem || key.length>2048) return state(problem || '密钥过长。');
     }
     // A new account must not inherit the previous conversation or pending order.
@@ -53,17 +75,18 @@ function settings() {
         save('models.'+id,null)].every(Boolean) || !save(keySlot,key)) return state('本机写入失败，请重新检查。');
     return state();
   }
+  if (req.action==='reset') return state(save(routeSlot(opts),null)?undefined:'无法恢复 Stash 参数。');
   if (req.action==='choose') {
-    const choices=read('choice.'+id) || {};
-    for (const field of fields) {
-      const model=req.values?.[field];
-      if (model==='') {delete choices[field];continue;}
-      const prior=read('choice.'+id)?.[field];
-      if (!validID(model) || (!allowed(field,model) && !(prior?.id===model && prior.base===opts[field])))
-        return state('请选择列表中的模型。');
-      choices[field]={base:opts[field],id:model};
+    const choices=savedRoutes(opts);
+    const allowed=controls();
+    if (!req.values || typeof req.values!=='object') return state('请检查所选功能。');
+    for (const [field,value] of Object.entries(req.values)) {
+      const control=allowed.find(c=>c.field===field);
+      if (!control?.options.some(o=>o.value===value)) return state('请选择列表中的模型。');
+      if (value===opts[field]) delete choices[field];
+      else choices[field]={base:opts[field],value};
     }
-    return state(save('choice.'+id,choices)?undefined:'设置保存失败。');
+    return state(save(routeSlot(opts),choices)?undefined:'设置保存失败。');
   }
   return respond({},400);
 }

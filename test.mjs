@@ -10,6 +10,8 @@ const cfg = JSON.parse(execFileSync('python3',['-c',
 const [main,picture] = cfg.http.script;
 const scripts = Object.fromEntries(Object.entries(cfg['script-providers']).map(([name,{payload}])=>[name,new vm.Script(payload)]));
 const defaults = Object.fromEntries(Object.entries(cfg.arguments).map(([k,v])=>[k,v.default??'']));
+const chat={openai:defaults.chatRoute,deepseek:'deepseek/deepseek-flash',claude:'claude/claude-sonnet-5-5',gemini:'gemini/gemini-3.8-flash'};
+const art={openai:'openai/gpt-image-2.5-flare',gemini:'gemini/gemini-3.1-flash-image'};
 const user = content => ({type:'message',message:{role:'user',content}});
 const url = 'https://prod-yabuli.qianwen.com/v1/sessions/';
 const fake = 'sk-unusable-test-only';
@@ -66,13 +68,13 @@ test('one extension plus local settings, local payloads, no key in download, all
   assert.deepEqual(cfg.http.mitm,['siribridge.invalid','prod-yabuli.qianwen.com']);
   for(const p of Object.values(cfg['script-providers']))assert.deepEqual(Object.keys(p),['payload']);
   assert(!Object.keys(defaults).some(k=>/key$/i.test(k)));
-  for(const field of ['memory','image','vision','pdf','compose'])assert.equal(defaults[field],false);
+  for(const field of ['memory','image','vision','pdf','compose'])assert.equal(defaults[field+'Route'],'off');
   assert(!picture.argument && !cfg.tiles[0].argument);
   assert(!new RegExp(main.match).test(url+'responses/other'));
 });
 test('self-check never calls model, even with key, disabled chat or broken params',()=>{
   const {run}=phone();
-  for(const options of [{key:''},{chat:false},{}]){
+  for(const options of [{key:''},{chatRoute:'off'},{}]){
     const r=run({words:'让千问测试一下完整版！',options});
     assert.equal(r.calls.length,0);
     assert.match(r.fields.content,/本机生效/);
@@ -99,22 +101,22 @@ test('Siri only sends the latest user input to the fixed Responses endpoint',()=
 });
 test('scope, disabled routes, remote links, invalid data and unexpected files pass unchanged',()=>{
   const {run}=phone();
-  for(const args of [{ua:'unknown'},{method:'GET'},{options:{chat:false}},{badArgs:true},{body:{}},
+  for(const args of [{ua:'unknown'},{method:'GET'},{options:{chatRoute:'off'}},{badArgs:true},{body:{}},
     {ua:'WritingTools'}, {ua:'VisualIntelligence'}, {words:[img]}, {words:[file]}, {words:'画图 小猫'},
-    {words:[{type:'image_url',image_url:{url:'https://example.com/photo'}}],options:{vision:true}},
-    {words:[{type:'file',file:{file_id:'abc'}}],options:{pdf:true}},
-    {words:[file,img],options:{pdf:true}}, {words:[img],ua:'WritingTools',options:{vision:true}},
+    {words:[{type:'image_url',image_url:{url:'https://example.com/photo'}}],options:{visionRoute:'inherit'}},
+    {words:[{type:'file',file:{file_id:'abc'}}],options:{pdfRoute:'inherit'}},
+    {words:[file,img],options:{pdfRoute:'inherit'}}, {words:[img],ua:'WritingTools',options:{visionRoute:'inherit'}},
     {words:[{type:'audio'}]}])assert(run(args).pass,JSON.stringify(args));
 });
 test('follow-up turns are separate per session, channel and model, capped and expire',()=>{
-  const {run,expire,db}=phone(), options={memory:true};
+  const {run,expire,db}=phone(), options={memoryRoute:'last4'};
   const {session}=run({options,words:'让千问记住蓝鲸'});
   const follow=run({options,session,words:'上次说的是什么'});
   assert.deepEqual(follow.request.input.slice(0,2),[{role:'user',content:'记住蓝鲸'},{role:'assistant',content:'你好👋'}]);
   assert.equal(run({options}).request.input.length,1);
   for(let i=0;i<6;i++)assert(run({options,session}).request.input.length<=9);
-  assert.equal(run({session,options:{...options,model:'other'}}).request.input.length,1);
-  assert.equal(run({session,ua:'WritingTools',options:{...options,compose:true}}).request.input.length,1);
+  assert.equal(run({session,options:{...options,chatRoute:'openai/other'}}).request.input.length,1);
+  assert.equal(run({session,ua:'WritingTools',options:{...options,composeRoute:'inherit'}}).request.input.length,1);
   expire();
   assert.equal(run({session,options}).request.input.length,1);
   assert.equal(run({words:'让千问清除完整版记录'}).calls.length,0);
@@ -122,7 +124,7 @@ test('follow-up turns are separate per session, channel and model, capped and ex
 });
 test('writing tool returns editable body, with three refinements and a configured model',()=>{
   const {run}=phone();
-  const r=run({ua:'WritingTools',options:{compose:true,model:'writer'},words:'让千问创作',
+  const r=run({ua:'WritingTools',options:{composeRoute:'inherit',chatRoute:'openai/writer'},words:'让千问创作',
     result:say('初稿\n@@@\n1. 更短\n2. 更正式')});
   assert.equal(r.fields.body,'初稿');
   assert.equal(r.fields.refinements.length,3);
@@ -133,7 +135,7 @@ test('writing tool returns editable body, with three refinements and a configure
 test('camera and screenshot use inline images without caching originals',()=>{
   const {run,db}=phone();
   for(const ua of ['VisualIntelligence','Siri']){
-    const r=run({ua,words:[img],options:{vision:true,model:'eye',memory:true}});
+    const r=run({ua,words:[img],options:{visionRoute:'inherit',chatRoute:'openai/eye',memoryRoute:'last4'}});
     assert.equal(r.request.input[0].content[1].image_url,img.image_url.url);
     assert.equal(r.request.model,'eye');
     if(ua!=='Siri')assert.equal(r.last.model,'qwenapp-apple-vqa-siri');
@@ -142,13 +144,13 @@ test('camera and screenshot use inline images without caching originals',()=>{
 });
 test('attachments use simple names and explicit file inputs, never download remote files',()=>{
   const {run,db}=phone();
-  const r=run({options:{pdf:true,memory:true},words:[file,{text:'请总结'}]});
+  const r=run({options:{pdfRoute:'inherit',memoryRoute:'last4'},words:[file,{text:'请总结'}]});
   assert.deepEqual(r.request.input[0].content[1],{type:'input_file',filename:'document.pdf',file_data:file.file.file_data});
   assert(!JSON.stringify(db).includes('JVBER'));
 });
 test('image generation uses separate endpoint, serves local bytes once requested, expires',()=>{
   const {run,expire}=phone();
-  const r=confirmed(run,{words:'让千问画图 一座灯塔',options:{image:true},result:{data:[{b64_json:png}]}});
+  const r=confirmed(run,{words:'让千问画图 一座灯塔',options:{imageRoute:art.openai},result:{data:[{b64_json:png}]}});
   assert.equal(r.calls[0].url,'https://api.openai.com/v1/images/generations');
   assert.equal(r.request.prompt,'一座灯塔');
   const urlOverride=r.last.choices[0].output[0].image_generator_call.images[0].url;
@@ -161,7 +163,7 @@ test('image generation uses separate endpoint, serves local bytes once requested
 test('no auto-download, retry or silent provider fallback on malformed or rejected image',()=>{
   const {run}=phone();
   for(const result of [{data:[{url:'https://example.com/x'}]},{data:[{b64_json:'AAAA'}]}]){
-    const r=confirmed(run,{words:'画一张猫',options:{image:true},result});
+    const r=confirmed(run,{words:'画一张猫',options:{imageRoute:art.openai},result});
     assert.equal(r.calls.length,1);
     assert.match(r.fields.content,/缓存失败/);
   }
@@ -188,7 +190,7 @@ test('feature groups also route without a UA while ignoring system tools and ext
     const body={configuration:{response_configuration_group_id:group},input:[user(content)],
       response_format:{json_schema:{content_property:key}},server_tools:[{type:'image_generator'}],
       client_tools:[{type:'function',function:{name:'RequestUserInfoTool'}}]};
-    const r=run({ua:'',body,options:{compose:true,vision:true}});
+    const r=run({ua:'',body,options:{composeRoute:'inherit',visionRoute:'inherit'}});
     assert.equal(r.fields[key],'你好👋');
     assert.doesNotMatch(JSON.stringify(r.calls),/RequestUserInfoTool|image_generator|client_tools|server_tools/);
   }
@@ -204,14 +206,14 @@ test('local code matches the log, and last status is not overwritten by local te
 test('a missing key does not send even when optional routes are enabled',()=>{
   const {run}=phone();
   for(const opts of [{words:'画图 一座灯塔'},{words:[img]},{words:[file]},{ua:'WritingTools'}]){
-    const r=run({...opts,options:{key:'',compose:true,vision:true,image:true,pdf:true}});
+    const r=run({...opts,options:{key:'',composeRoute:'inherit',visionRoute:'inherit',imageRoute:art.openai,pdfRoute:'inherit'}});
     assert.equal(r.calls.length,0);
     assert.match(r.fields.body||r.fields.content,/API Key/);
   }
 });
 test('model probe speaks the confirmed Astra name and keeps chat history private',()=>{
   const {run,db}=phone();
-  const options={memory:true,style:'private style'};
+  const options={memoryRoute:'last4',style:'private style'};
   const {session}=run({words:'private history',options});
   const prior=db['SiriBridge.v1.history'];
   for(const model of ['gpt-6.3-astra','gpt-6.3-astra-2026-12-15']){
@@ -219,7 +221,7 @@ test('model probe speaks the confirmed Astra name and keeps chat history private
     const r=run({words:'让千问测试一下模型。',session,options,result});
     assert.equal(r.calls.length,1);
     assert.equal(r.calls[0].url,'https://api.openai.com/v1/responses');
-    assert.equal(r.request.model,defaults.model);
+    assert.equal(r.request.model,defaults.chatRoute.split('/')[1]);
     assert.equal(r.request.store,false);
     assert.doesNotMatch(JSON.stringify(r.request),/private history|private style|我是|测试一下/);
     assert.equal(r.fields.content,'我是 GPT 6.3 Astra。');
@@ -238,13 +240,13 @@ test('probe ignores self-description, unconfirmed IDs, failures and close varian
     if(overrides.model==='other')assert.match(r.fields.content,/other/);
   }
   assert.match(run({words,code:401}).fields.content,/401/);
-  for(const args of [{options:{key:''}},{options:{chat:false}},{badArgs:true}])
+  for(const args of [{options:{key:''}},{options:{chatRoute:'off'}},{badArgs:true}])
     assert.equal(run({words,...args}).calls.length,0);
 });
 test('probe only fires on exact Siri text commands',()=>{
   const {run}=phone();
-  for(const args of [{words:'如何测试模型性能'},{words:'测试模型',ua:'WritingTools',options:{compose:true}},
-    {words:[{text:'测试模型'},img],options:{vision:true}}]){
+  for(const args of [{words:'如何测试模型性能'},{words:'测试模型',ua:'WritingTools',options:{composeRoute:'inherit'}},
+    {words:[{text:'测试模型'},img],options:{visionRoute:'inherit'}}]){
     const r=run(args);
     assert(Array.isArray(r.request.input));
     assert.equal(r.fields.content||r.fields.body,'你好👋');
@@ -256,7 +258,7 @@ function imageLocation(r) {
 }
 test('offline picture check uses no key, API request or image quota and tracks GET independently of HEAD',()=>{
   const {run,expire}=phone();
-  const r=run({words:'让千问测试一下图片显示。', options:{key:'',chat:false}});
+  const r=run({words:'让千问测试一下图片显示。', options:{key:'',chatRoute:'off'}});
   assert.equal(r.calls.length,0);
   const urlOverride=imageLocation(r);
   const fetch=method=>run({script:picture,method,urlOverride}).reply.response;
@@ -278,7 +280,7 @@ test('offline picture check uses no key, API request or image quota and tracks G
 });
 test('test picture cannot overwrite paid output and replay cannot create a charge',()=>{
   const {run,db,expire}=phone();
-  const options={image:true}, words='让千问查看上次绘图';
+  const options={imageRoute:art.openai}, words='让千问查看上次绘图';
   const first=confirmed(run,{words:'画一幅油画',options,result:{data:[{b64_json:png}]}});
   const original=imageLocation(first);
   assert.equal(first.request.prompt,'油画');
@@ -297,7 +299,7 @@ test('test picture cannot overwrite paid output and replay cannot create a charg
 });
 test('photo display refuses corrupt cached bytes and the local clear command purges both images',()=>{
   const {run,db}=phone();
-  const r=confirmed(run,{words:'画图 一只猫',options:{image:true},result:{data:[{b64_json:png}]}});
+  const r=confirmed(run,{words:'画图 一只猫',options:{imageRoute:art.openai},result:{data:[{b64_json:png}]}});
   const slot='SiriBridge.v1.data';
   db[slot]=JSON.stringify({...JSON.parse(db[slot]),b64:'AAAA'});
   assert.equal(run({script:picture,method:'GET',urlOverride:imageLocation(r)}).reply.response.status,404);
@@ -309,14 +311,14 @@ test('photo display refuses corrupt cached bytes and the local clear command pur
 });
 test('feature inventory and diagnostics are local, typed and do not expose settings or send uploaded data',()=>{
   const {run}=phone();
-  const r=run({words:'让千问查看完整版功能',options:{memory:true,compose:true}});
+  const r=run({words:'让千问查看完整版功能',options:{memoryRoute:'last4',composeRoute:'inherit'}});
   assert.equal(r.calls.length,0);
   assert.match(r.fields.content,/已开启：文字、记忆、写作。已关闭：识图、PDF、绘图/);
-  assert(run({options:{vision:'false'},words:[img]}).pass);
+  assert(run({options:{visionRoute:'off'},words:[img]}).pass);
   assert.match(run({words:'查看完整版状态'}).fields.content,/识图已关闭/);
-  assert(run({words:'画一张鸟',options:{image:'false'}}).pass);
-  assert(run({words:[file],options:{pdf:'0'}}).pass);
-  assert(run({ua:'WritingTools',options:{compose:'0'}}).pass);
+  assert(run({words:'画一张鸟',options:{imageRoute:'off'}}).pass);
+  assert(run({words:[file],options:{pdfRoute:'off'}}).pass);
+  assert(run({ua:'WritingTools',options:{composeRoute:'off'}}).pass);
   for(const key of ['key_test-id','sk-admin-test-only','bad key']){
     assert.equal(run({options:{key}}).calls.length,0);
   }
@@ -338,28 +340,28 @@ test('normal answers report returned ID, requested alias, usage and elapsed time
 test('asking about image generation never uses the paid generation endpoint',()=>{
   const {run}=phone();
   for(const words of ['画图功能怎么用','画图 工具怎么用','画图多少钱','画图，怎么收费','画图！','画一张多少钱','绘图失败怎么办']){
-    const r=run({words,options:{image:true}});
+    const r=run({words,options:{imageRoute:art.openai}});
     assert(r.calls.every(c=>c.url==='https://api.openai.com/v1/responses'));
     assert.doesNotMatch(r.fields.content,/确认绘图/);
   }
 });
 test('the same session maintains separate writing and chat histories and local controls can turn off memory',()=>{
-  const {run,db}=phone(), options={memory:true,compose:true};
+  const {run,db}=phone(), options={memoryRoute:'last4',composeRoute:'inherit'};
   const {session}=run({options,words:'chat only'});
   run({options,ua:'WritingTools',session,words:'writing only'});
   const follow=run({options,session});
   assert.equal(follow.request.input[0].content,'chat only');
   assert(!JSON.stringify(follow.request).includes('writing only'));
-  run({words:'查看完整版功能',options:{memory:false}});
+  run({words:'查看完整版功能',options:{memoryRoute:'off'}});
   assert.equal(db['SiriBridge.v1.history'],'');
 });
 test('switching off memory purges the history even when checking status locally',()=>{
   const {run,db}=phone();
-  const {session}=run({options:{memory:true}});
+  const {session}=run({options:{memoryRoute:'last4'}});
   assert(db['SiriBridge.v1.history']);
-  assert.equal(run({words:'让千问查看完整版状态',options:{memory:false}}).calls.length,0);
+  assert.equal(run({words:'让千问查看完整版状态',options:{memoryRoute:'off'}}).calls.length,0);
   assert.equal(db['SiriBridge.v1.history'],'');
-  assert.equal(run({options:{memory:true},session}).request.input.length,1);
+  assert.equal(run({options:{memoryRoute:'last4'},session}).request.input.length,1);
 });
 
 const keys = {deepseekKey:'fake-deepseek',claudeKey:'fake-claude',geminiKey:'fake-gemini'};
@@ -372,10 +374,10 @@ const goog = {modelVersion:'gemini-returned',candidates:[{finishReason:'STOP',
 for(const [provider,endpoint,header,credential,result,answer] of [
   ['deepseek','https://api.deepseek.com/chat/completions','Authorization','Bearer '+keys.deepseekKey,ds,'蓝色'],
   ['claude','https://api.anthropic.com/v1/messages','x-api-key',keys.claudeKey,ant,'绿色'],
-  ['gemini','https://generativelanguage.googleapis.com/v1beta/models/'+defaults.geminiModel+':generateContent','x-goog-api-key',keys.geminiKey,goog,'红色']
+  ['gemini','https://generativelanguage.googleapis.com/v1beta/models/'+'gemini-3.8-flash'+':generateContent','x-goog-api-key',keys.geminiKey,goog,'红色']
 ]){
   test(provider+' routes only its credential and reports the returned model',()=>{
-    const {run,db}=phone(),options={provider,...keys,style:'讲得简单些'};
+    const {run,db}=phone(),options={chatRoute:chat[provider],...keys,style:'讲得简单些'};
     const local=run({options,words:'让千问测试插件'});
     assert.equal(local.calls.length,0);
     assert.match(local.fields.content,/本机生效/);
@@ -399,9 +401,9 @@ for(const [provider,endpoint,header,credential,result,answer] of [
 }
 test('service changes isolate history even if the model IDs match',()=>{
   const {run}=phone();
-  const options={...keys,provider:'deepseek',memory:true,deepseekModel:'same',geminiModel:'same'};
+  const options={...keys,chatRoute:'deepseek/same',memoryRoute:'last4'};
   const {session}=run({options,words:'private to DeepSeek',result:ds});
-  const switched={...options,provider:'gemini'};
+  const switched={...options,chatRoute:'gemini/same'};
   const second=run({options:switched,result:goog,session,words:'private to Gemini'});
   assert.equal(second.request.contents.length,1);
   assert.doesNotMatch(JSON.stringify(second.calls),/private to DeepSeek/);
@@ -414,37 +416,37 @@ test('service changes isolate history even if the model IDs match',()=>{
 });
 test('attachment selection overrides writing and distinct access toggles apply',()=>{
   const {run}=phone(), ua='WritingTools';
-  const options={...keys,provider:'deepseek',writingProvider:'claude',mediaProvider:'gemini',compose:true,vision:true,pdf:true};
+  const options={...keys,chatRoute:chat.deepseek,composeRoute:chat.claude,visionRoute:chat.gemini,pdfRoute:chat.gemini};
   const r=run({options,ua,result:ant});
   assert.equal(r.fields.body,'绿色');
   assert.equal(r.calls[0].headers['x-api-key'],keys.claudeKey);
   const photo=run({ua,options,words:[img,{text:'颜色'}],result:goog});
   assert.equal(photo.calls[0].headers['x-goog-api-key'],keys.geminiKey);
   assert.deepEqual(photo.request.contents[0].parts[0].inlineData,{mimeType:'image/png',data:png});
-  assert(run({ua,options:{...options,vision:false},words:[img]}).pass);
-  const doc=run({options:{...options,mediaProvider:'claude'},words:[file],result:ant});
+  assert(run({ua,options:{...options,visionRoute:'off'},words:[img]}).pass);
+  const doc=run({options:{...options,pdfRoute:chat.claude},words:[file],result:ant});
   assert.equal(doc.request.messages[0].content[0].source.media_type,'application/pdf');
-  const rejected=run({options:{...options,mediaProvider:'inherit'},words:[file]});
+  const rejected=run({options:{...options,pdfRoute:'inherit'},words:[file]});
   assert.equal(rejected.calls.length,0);
   assert.match(rejected.fields.content,/PDF/);
-  const photoDS=run({options:{...options,mediaProvider:'inherit'},words:[img],result:ds});
+  const photoDS=run({options:{...options,visionRoute:'inherit'},words:[img],result:ds});
   assert.equal(photoDS.request.messages.at(-1).content[1].image_url.url,img.image_url.url);
 });
 test('invalid routes, absent or recognizable wrong keys and invalid model names stop locally',()=>{
   const {run}=phone();
-  for(const overrides of [{provider:'constructor'},{provider:['openai']},{provider:'none'},
-    {provider:'claude',claudeKey:''},{provider:'claude',claudeKey:'sk-proj-example'},
-    {provider:'deepseek',deepseekKey:'sk-ant-example'},{provider:'gemini',geminiKey:fake},
-    {provider:'gemini',geminiModel:'x?key=bad'},{model:'key_test'},{model:'sk-abc'}]){
+  for(const overrides of [{chatRoute:'constructor/id'},{chatRoute:'openai'},{chatRoute:'none/x'},
+    {chatRoute:chat.claude,claudeKey:''},{chatRoute:chat.claude,claudeKey:'sk-proj-example'},
+    {chatRoute:chat.deepseek,deepseekKey:'sk-ant-example'},{chatRoute:chat.gemini,geminiKey:fake},
+    {chatRoute:'gemini/x?key=bad'},{chatRoute:'openai/key_test'},{chatRoute:'openai/sk-abc'}]){
     const r=run({options:{...keys,...overrides}});
     assert.equal(r.calls.length,0);
     assert(!r.pass);
   }
 });
 test('only opt-in drawing uses the OpenAI key with a different chat provider',()=>{
-  const {run}=phone(),options={...keys,provider:'claude'},words='让千问画一张海边灯塔';
+  const {run}=phone(),options={...keys,chatRoute:chat.claude},words='让千问画一张海边灯塔';
   assert(run({options,words}).pass);
-  const r=confirmed(run,{options:{...options,image:true},words,result:{data:[{b64_json:png}]}});
+  const r=confirmed(run,{options:{...options,imageRoute:art.openai},words,result:{data:[{b64_json:png}]}});
   assert.equal(r.calls[0].url,'https://api.openai.com/v1/images/generations');
   assert.equal(r.calls[0].headers.Authorization,'Bearer '+fake);
   assert.doesNotMatch(JSON.stringify(r.calls),/fake-claude/);
@@ -452,12 +454,12 @@ test('only opt-in drawing uses the OpenAI key with a different chat provider',()
 });
 test('local daily totals, optional estimates, failures, no raw content and date rollover',()=>{
   const {run,db,nextDay}=phone();
-  const options={...keys,provider:'deepseek',rates:defaults.deepseekModel+'=2/4'};
+  const options={...keys,chatRoute:chat.deepseek,rates:'deepseek-flash'+'=2/4'};
   const usage=()=>run({words:'让千问查看今日用量'}).fields.content;
   run({options,result:ds,words:'sensitive-sentence'});
   run({options,code:401});
-  run({options:{...options,provider:'claude'},result:ant});
-  run({options:{...options,provider:'gemini'},result:goog});
+  run({options:{...options,chatRoute:chat.claude},result:ant});
+  run({options:{...options,chatRoute:chat.gemini},result:goog});
   assert.match(usage(),/DeepSeek 1 次，已知 150 tokens，仅 1 次估算约 \$0.000400/);
   assert.match(usage(),/Claude 1 次，已知 10 tokens，未估价/);
   assert.match(usage(),/Gemini 1 次，已知 20 tokens，未估价/);
@@ -473,14 +475,14 @@ test('truncated answers are never spoken as complete and reported usage is count
   for(const [provider,result] of [['claude',{...ant,stop_reason:'max_tokens'}],
     ['deepseek',{...ds,choices:[{finish_reason:'length',message:{content:'private'}}]}],
     ['gemini',{...goog,candidates:[{finishReason:'MAX_TOKENS'}]}]]){
-    const r=run({options:{...keys,provider},result});
+    const r=run({options:{...keys,chatRoute:chat[provider]},result});
     assert.match(r.fields.content,/未完成/);
     assert.doesNotMatch(r.fields.content,/private/);
   }
   assert.match(run({words:'查看今日用量'}).fields.content,/Claude 1 次.*10 tokens/);
 });
 test('built-in help and version work locally before entering any credentials',()=>{
-  const {run}=phone(),options={key:'',chat:false};
+  const {run}=phone(),options={key:'',chatRoute:'off'};
   const r=run({words:'让千问查看插件帮助',options});
   assert.equal(r.calls.length,0);
   assert.match(r.fields.content,/测试模型.*计费/);
@@ -489,7 +491,7 @@ test('built-in help and version work locally before entering any credentials',()
 });
 test('status tile reads only aggregates, no credentials and no requests',()=>{
   const {run}=phone();
-  run({options:{...keys,provider:'claude'},result:ant,words:'sensitive'});
+  run({options:{...keys,chatRoute:chat.claude},result:ant,words:'sensitive'});
   const tile=run({script:cfg.tiles[0]});
   assert.equal(tile.calls.length,0);
   assert.match(tile.reply.content,/Claude 1 次，已知 10 tokens/);
@@ -507,16 +509,16 @@ function confirmed(run,args) {
 }
 test('drawing price questions never spend tokens, create a pending order or pass to the extension',()=>{
   const {run,db}=phone();
-  for(const image of [true,false]) for(const words of ['画一张图多少钱','画一张图需要收费吗','生成一张图片要多少钱',
+  for(const imageRoute of [art.openai,'off']) for(const words of ['画一张图多少钱','画一张图需要收费吗','生成一张图片要多少钱',
     '请问画一幅山水画要花多少钱？','让千问帮我画一只猫怎么收费','生成一张图扣钱吗','绘图免费吗']){
-    const r=run({words,options:{image}});
+    const r=run({words,options:{imageRoute}});
     assert.equal(r.calls.length,0);
     assert.match(r.fields.content,/未发起绘图/);
     assert(!db['SiriBridge.v1.pending']);
   }
 });
 test('natural drawing phrases need a one-time confirmation, including a separate Siri turn',()=>{
-  const {run,db}=phone(),options={image:true};
+  const {run,db}=phone(),options={imageRoute:art.openai};
   for(const words of ['让千问画一张猫','让千问画一只猫','让千问生成一张猫的图片','让千问帮我画个猫','请画出一只猫。']){
     const confirm=invite(run,{options,words});
     assert.equal(run({words:'确认绘图 0000',options}).calls.length,0);
@@ -530,7 +532,7 @@ test('natural drawing phrases need a one-time confirmation, including a separate
   }
 });
 test('cancellation, expired request, disabled drawing, changed model and failed store prevent spending',()=>{
-  const {run,advance,db}=phone(), options={image:true};
+  const {run,advance,db}=phone(), options={imageRoute:art.openai};
   const queue=()=>invite(run,{words:'画一只海豹',options});
   for (const cancel of ['取消绘图','清除插件记录']) {
     const words=queue();
@@ -542,7 +544,7 @@ test('cancellation, expired request, disabled drawing, changed model and failed 
   assert.equal(run({options,words:stale}).calls.length,0);
   assert(!JSON.stringify(db).includes('海豹'));
   assert.equal(run({words:queue()}).calls.length,0);
-  assert.equal(run({words:queue(),options:{...options,imageModel:'new'}}).calls.length,0);
+  assert.equal(run({words:queue(),options:{...options,imageRoute:'openai/new'}}).calls.length,0);
   assert.equal(run({words:queue(),options,write:false}).calls.length,0);
   assert.equal(run({words:'画一只海豹',options,write:false}).calls.length,0);
   const once=queue();
@@ -550,7 +552,7 @@ test('cancellation, expired request, disabled drawing, changed model and failed 
   assert.equal(run({words:once,options}).calls.length,0);
 });
 test('voice selection expires at 10 minutes and cannot redirect inherited attachment or writing routes',()=>{
-  const {run,advance,db}=phone(),options={...keys,memory:true,vision:true,compose:true};
+  const {run,advance,db}=phone(),options={...keys,memoryRoute:'last4',visionRoute:'inherit',composeRoute:'inherit'};
   const {session}=run({options,words:'confidential-OpenAI'});
   const switcher=run({options,words:'让千问切换到 Claude。'});
   assert.equal(switcher.calls.length,0);
@@ -569,7 +571,7 @@ test('voice selection expires at 10 minutes and cannot redirect inherited attach
   assert.match(run({options}).calls[0].url,/openai/);
 });
 test('switching is local and limited to configured providers and direct commands',()=>{
-  const {run}=phone(),options={...keys,compose:true};
+  const {run}=phone(),options={...keys,composeRoute:'inherit'};
   assert.match(run({words:'切换到 Gemini'}).fields.content,/未切换/);
   assert.match(run({words:'切换到 Gemini',options,write:false}).fields.content,/失败/);
   assert.match(run({words:'让千问换成 Deep Seek',options}).fields.content,/DeepSeek/);
@@ -580,10 +582,10 @@ test('switching is local and limited to configured providers and direct commands
   run({words:'我想了解如何切换到 Claude',options});
   assert.match(run({options}).calls[0].url,/openai/);
   run({words:'切换到 Gemini',options});
-  assert.match(run({options:{...options,provider:'claude'},result:ant}).calls[0].url,/anthropic/);
+  assert.match(run({options:{...options,chatRoute:chat.claude},result:ant}).calls[0].url,/anthropic/);
 });
 test('explicit web tool sees the current query only, requires completed searches and URL annotations',()=>{
-  const {run,db}=phone(),options={web:true,memory:true,style:'do-not-send'};
+  const {run,db}=phone(),options={webRoute:chat.openai,memoryRoute:'last4',style:'do-not-send'};
   const {session}=run({options,words:'prior-secret'});
   const words='让千问联网搜索 今天的新消息';
   const result={status:'completed',model:'server-id',output:[
@@ -608,23 +610,23 @@ test('explicit web tool sees the current query only, requires completed searches
 });
 test('web does not activate without consent or reroute non-OpenAI questions',()=>{
   const {run}=phone();
-  assert.equal(defaults.web,false);
-  for (const options of [{},{web:true,provider:'deepseek',...keys},{web:true,chat:false}]) {
+  assert.equal(defaults.webRoute,'off');
+  for (const options of [{},{webRoute:chat.deepseek,...keys},{webRoute:'inherit',chatRoute:'off'}]) {
     assert.equal(run({words:'联网查一下新闻',options}).calls.length,0);
   }
   for (const words of ['今天新闻','测试模型','解释一下联网搜索']) {
-    assert.equal(run({words,options:{web:true}}).request.tools,undefined);
+    assert.equal(run({words,options:{webRoute:chat.openai}}).request.tools,undefined);
   }
 });
 test('source label is optional and never saved to history or inserted into a writing document',()=>{
-  const {run}=phone(),options={showSource:true,memory:true,compose:true};
+  const {run}=phone(),options={showSource:true,memoryRoute:'last4',composeRoute:'inherit'};
   const {fields,session}=run({options});
   assert.match(fields.content,/OpenAI · 配置/);
   assert.equal(run({options,session}).request.input[1].content,'你好👋');
   assert.equal(run({options,ua:'WritingTools'}).fields.body,'你好👋');
 });
 test('the offline author card matches the approved original and never replaces the generated picture',()=>{
-  const {run}=phone(),options={image:true};
+  const {run}=phone(),options={imageRoute:art.openai};
   const made=confirmed(run,{options,words:'画一张山景',result:{data:[{b64_json:png}]}});
   const card=run({words:'让千问查看插件作者',options:{key:''}});
   assert.equal(card.calls.length,0);
@@ -637,7 +639,7 @@ test('the offline author card matches the approved original and never replaces t
   assert.equal(imageLocation(run({options,words:'查看上次绘图'})),imageLocation(made));
 });
 test('voice recognition can spell confirmation digits individually, never across attachments',()=>{
-  const {run}=phone(),options={image:true,vision:true};
+  const {run}=phone(),options={imageRoute:art.openai,visionRoute:'inherit'};
   const code=invite(run,{words:'画一只猫',options}).replace(/\d/g,c=>'零幺二三四五六七八九'[+c]);
   const media=run({words:[img,{text:code}],options});
   assert.equal(media.calls[0].url,'https://api.openai.com/v1/responses');
@@ -646,7 +648,7 @@ test('voice recognition can spell confirmation digits individually, never across
 test('text documents, drawing instructions and usage questions stay outside paid image generation',()=>{
   const {run,db}=phone();
   for(const words of ['让千问生成一张表格','让千问制作一张时间表','如何画一只猫','画一张猫的提示词该怎么写']){
-    assert.match(run({options:{image:true},words}).calls[0].url,/responses$/);
+    assert.match(run({options:{imageRoute:art.openai},words}).calls[0].url,/responses$/);
   }
   assert(!db['SiriBridge.v1.pending']);
 });
@@ -655,18 +657,18 @@ test('completed web searches without rendered inline links add working Markdown 
   const result={status:'completed',output:[{type:'web_search_call',status:'completed'},
     {type:'message',content:[{type:'output_text',text:'结果。',annotations:[
       {type:'url_citation',url:'https://example.org/topic(1)'},{type:'url_citation',url:'https://example.org/topic(1)'}]}]}]};
-  const r=run({options:{web:true},words:'让千问联网查询新闻',result});
+  const r=run({options:{webRoute:chat.openai},words:'让千问联网查询新闻',result});
   assert.match(r.fields.content,/结果。\s+\[来源 1\]\(https:\/\/example.org\/topic%281%29\)/);
   assert.equal(r.fields.content.match(/example.org/g).length,1);
 });
 test('guided mode ignores an old voice selection, stays on the chosen provider and explains the installer',()=>{
   const {run}=phone();
-  const options={...keys,provider:'deepseek'};
+  const options={...keys,chatRoute:chat.deepseek};
   run({options,words:'让千问切换到 Claude'});
   const template=execFileSync('python3',['-B','-c',
     "from build_site import OUT,preset,yaml; doc=yaml.safe_load(OUT.read_bytes()); print(yaml.safe_load(preset(doc,'deepseek','DeepSeek',[]))['http']['script'][0]['argument'])"
   ],{cwd:new URL('.',import.meta.url),encoding:'utf8'}).trim();
-  const guided={options:{deepseekKey:keys.deepseekKey},template};
+  const guided={options:{chatRoute:chat.deepseek,deepseekKey:keys.deepseekKey},template};
   const answer=run({...guided,result:ds});
   assert.equal(answer.calls[0].url,'https://api.deepseek.com/chat/completions');
   assert.equal(answer.calls[0].headers.Authorization,'Bearer '+keys.deepseekKey);
@@ -682,7 +684,7 @@ test('guided mode ignores an old voice selection, stays on the chosen provider a
 const local=cfg.http.script[2];
 const origin='https://siribridge.invalid';
 const settingsHeaders={Origin:origin,'X-SiriBridge':'local','Content-Type':'application/json'};
-function settingsDevice(options={}) {
+function settingsDevice(options={},template=local.argument) {
   const device=phone();
   const requests=[];
   function settings(data, pages=[], headers=settingsHeaders, failWrite=false) {
@@ -692,7 +694,7 @@ function settingsDevice(options={}) {
     assert.match(url,new RegExp(local.match));
     const opts={...defaults,...options};
     scripts[local.name].runInNewContext({
-      $argument:local.argument.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(opts[name])),
+      $argument:template.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(opts[name])),
       $request:{url,headers,method:page?'GET':'POST',body:JSON.stringify(data)},
       $persistentStore:{read:k=>device.db[k],write:(v,k)=>{if(failWrite)return false;device.db[k]=v;return true}},
       $httpClient:{get:(req,cb)=>{
@@ -712,7 +714,8 @@ function settingsDevice(options={}) {
   return {...device,settings,requests};
 }
 test('native model parameters are dropdowns and the local settings page masks input',()=>{
-  for(const k of ['model','deepseekModel','claudeModel','geminiModel','imageModel','geminiImageModel']) {
+  assert.deepEqual(Object.keys(cfg.arguments),['chatRoute','composeRoute','visionRoute','pdfRoute','imageRoute','webRoute','memoryRoute','showSource','style','rates']);
+  for(const k of Object.keys(cfg.arguments).slice(0,7)) {
     const f=cfg.arguments[k];
     assert.equal(f.type,'select');
     assert(f.options.length>=2 && f.options.some(o=>o.value===f.default));
@@ -730,6 +733,9 @@ test('native model parameters are dropdowns and the local settings page masks in
   assert(!settings({action:'remove'}).hasKey);
   assert.equal(requests.length,0);
 });
+function live(state,provider,field='chatRoute') {
+  return state.controls.find(c=>c.field===field).options.filter(o=>o.live && o.value.startsWith(provider+'/')).map(o=>o.value.split('/')[1]);
+}
 test('runtime choices are applied on the next query, survive failed refresh, and reject unknown IDs',()=>{
   const {settings,run,requests}=settingsDevice();
   settings({action:'saveKey',key:'sk-local-only'});
@@ -738,17 +744,17 @@ test('runtime choices are applied on the next query, survive failed refresh, and
   assert.equal(requests[0].url,'https://api.openai.com/v1/models');
   assert.equal(requests[0]['auto-redirect'],false);
   assert.equal(requests[0].headers.Authorization,'Bearer sk-local-only');
-  assert.deepEqual(result.controls.map(c=>c.models),[['gpt-6-abc'],['gpt-image-3']]);
-  assert(settings({action:'choose',values:{model:'gpt-made-up',imageModel:''}}).error);
-  assert(!settings({action:'choose',values:{model:'gpt-6-abc',imageModel:'gpt-image-3'}}).error);
+  assert.deepEqual([live(result,'openai'),live(result,'openai','imageRoute')],[['gpt-6-abc'],['gpt-image-3']]);
+  assert(settings({action:'choose',values:{chatRoute:'openai/gpt-made-up'}}).error);
+  assert(!settings({action:'choose',values:{chatRoute:'openai/gpt-6-abc',imageRoute:'openai/gpt-image-3'}}).error);
   const failed=settings({action:'refresh'},[{code:401}]);
   assert.match(failed.error,/权限/);
-  assert.equal(failed.controls[0].selected,'gpt-6-abc');
+  assert.equal(failed.controls[0].selected,'openai/gpt-6-abc');
   const reply=run();
   assert.equal(reply.request.model,'gpt-6-abc');
   assert.equal(reply.calls[0].headers.Authorization,'Bearer sk-local-only');
-  assert.equal(run({options:{model:'gpt-6.2-sol'}}).request.model,'gpt-6.2-sol');
-  assert.equal(confirmed(run,{options:{image:true},words:'画一只猫'}).request.model,'gpt-image-3');
+  assert.equal(run({options:{chatRoute:'openai/gpt-6.2-sol'}}).request.model,'gpt-6.2-sol');
+  assert.equal(confirmed(run,{words:'画一只猫'}).request.model,'gpt-image-3');
   settings({action:'remove'});
   assert.equal(run().calls.length,0);
 });
@@ -758,30 +764,30 @@ test('model listings use each vendor authentication scheme and handle cursors',(
     assert(settings({action:'saveKey',id,key}).hasKey);
   }
   const dsList=settings({action:'refresh',id:'deepseek'},[{data:[{id:'deepseek-flash'}]}]);
-  assert.deepEqual(dsList.controls[0].models,['deepseek-flash']);
+  assert.deepEqual(live(dsList,'deepseek'),['deepseek-flash']);
   assert.equal(requests[0].url,'https://api.deepseek.com/models');
   assert.equal(requests[0].headers.Authorization,'Bearer '+keys.deepseekKey);
   const cl=settings({action:'refresh',id:'claude'},[{data:[{id:'claude-a'}],has_more:true,last_id:'abc/def'},
       {data:[{id:'claude-b'}],has_more:false}]);
-  assert.deepEqual(cl.controls[0].models,['claude-a','claude-b']);
+  assert.deepEqual(live(cl,'claude'),['claude-a','claude-b']);
   assert.equal(requests[2].headers['x-api-key'],keys.claudeKey);
   assert.match(requests[2].url,/after_id=abc%2Fdef/);
   const gm=settings({action:'refresh',id:'gemini'},[{models:[{name:'models/gemini-x'},
     {name:'models/gemini-bad',supportedGenerationMethods:['embedContent']}],nextPageToken:'a=b'},
     {models:[{name:'models/gemini-3-pro-image'},{name:'models/gemini-nano-banana-3'}]}]);
-  assert.deepEqual(gm.controls.map(c=>c.models),[['gemini-x'],['gemini-3-pro-image','gemini-nano-banana-3']]);
+  assert.deepEqual([live(gm,'gemini'),live(gm,'gemini','imageRoute')],[['gemini-x'],['gemini-3-pro-image','gemini-nano-banana-3']]);
   assert.equal(requests[4].headers['x-goog-api-key'],keys.geminiKey);
   assert.match(requests[4].url,/pageToken=a%3Db/);
   for(const r of requests)assert(!r.url.includes('fake-'));
 });
 test('Gemini drawing binds confirmation to provider and model and serves the actual non-thought image',()=>{
-  const {run}=phone(), options={image:true,imageProvider:'gemini',...keys};
+  const {run}=phone(), options={imageRoute:art.gemini,...keys};
   const words='让千问画一只猫';
   const ask=run({words,options});
   assert.equal(ask.calls.length,0);
   assert.match(ask.fields.content,/Gemini.*gemini-3.1-flash-image/);
   const confirm='确认绘图 '+ask.fields.content.match(/确认绘图 (\d{4})/)[1];
-  assert.equal(run({options:{...options,imageProvider:'openai'},words:confirm}).calls.length,0);
+  assert.equal(run({options:{...options,imageRoute:art.openai},words:confirm}).calls.length,0);
   const prompt=run({options,words}).fields.content;
   const result={modelVersion:'gemini-3.1-flash-image',candidates:[{finishReason:'STOP',content:{parts:[
     {thought:true,inlineData:{mimeType:'image/png',data:'broken'}},{inlineData:{mimeType:'image/png',data:png}}]}}]};
@@ -792,4 +798,78 @@ test('Gemini drawing binds confirmation to provider and model and serves the act
   assert.equal(r.request.contents[0].parts[0].text,'猫');
   assert.equal(Buffer.from(run({script:picture,method:'GET',urlOverride:imageLocation(r)}).reply.response.body).toString('base64'),png);
   assert.match(run({words:'查看今日用量'}).fields.content,/Gemini.*绘图 1 次/);
+});
+
+test('one selection per task, same-vendor models stay separate and disabled chat never becomes a fallback',()=>{
+  const {run}=phone();
+  const options={chatRoute:chat.openai,composeRoute:'openai/gpt-6.2-sol',visionRoute:chat.gemini,pdfRoute:chat.claude,...keys};
+  const ua='WritingTools';
+  assert.equal(run({options}).request.model,'gpt-6.3-astra');
+  assert.equal(run({options,ua}).request.model,'gpt-6.2-sol');
+  assert.equal(run({options,words:[file],result:ant}).request.model,'claude-sonnet-5-5');
+  assert.match(run({options,words:[img],result:goog}).calls[0].url,/gemini-3.8-flash/);
+  const mixed=run({options,words:[img,file]});
+  assert.equal(mixed.calls.length,0);
+  assert.match(mixed.fields.content,/分开/);
+  const off={...options,chatRoute:'off'};
+  assert(run({options:off}).pass);
+  assert.equal(run({options:off,ua}).request.model,'gpt-6.2-sol');
+  assert.equal(run({options:{...off,composeRoute:'inherit'},ua}).calls.length,0);
+  assert.equal(run({options:{...off,composeRoute:chat.claude,claudeKey:''},ua}).calls.length,0);
+  assert(run({options:{...off,composeRoute:'off'},ua}).pass);
+  for(const chatRoute of ['off',chat.gemini]){
+    const web=run({options:{...options,chatRoute,webRoute:'openai/gpt-6.2-sol'},words:'联网搜索天气'});
+    assert.equal(web.request.model,'gpt-6.2-sol');
+    assert.equal(web.request.tools[0].type,'web_search');
+  }
+});
+test('per-task settings validate as a batch, respect native changes, and clear without removing keys',()=>{
+  const {settings,run}=settingsDevice();
+  const choose=values=>settings({action:'choose',values});
+  settings({action:'saveKey',key:'sk-local-only'});
+  settings({action:'saveKey',id:'claude',key:keys.claudeKey});
+  for(const bad of [{pdfRoute:chat.deepseek},{visionRoute:'deepseek/deepseek-v4-pro'},
+    {imageRoute:chat.gemini},{webRoute:chat.claude},{memoryRoute:'last100'},{unknown:'off'}]){
+    assert(choose({composeRoute:chat.claude,...bad}).error);
+    assert(run({ua:'WritingTools'}).pass);
+  }
+  assert(!choose({composeRoute:chat.claude,visionRoute:'inherit'}).error);
+  const ua='WritingTools';
+  assert.equal(run({ua,result:ant}).calls[0].headers['x-api-key'],keys.claudeKey);
+  assert.equal(run({ua,options:{composeRoute:'inherit'}}).request.model,'gpt-6.3-astra');
+  assert(run({ua}).pass);
+  assert(run({words:[img]}).request);
+  assert(settings({action:'reset'}).hasKey);
+  assert(run({words:[img]}).pass);
+});
+test('memory selection limits recalled and stored rounds, including a reduction mid-session',()=>{
+  const {run,db}=phone();
+  const {session}=run({options:{memoryRoute:'last4'}});
+  for(const n of [1,2,4,1]){
+    const options={memoryRoute:'last'+n};
+    for(let i=0;i<5;i++){
+      const r=run({options,session});
+      assert(r.request.input.length<=2*n+1);
+      if(i===4)assert.equal(r.request.input.length,2*n+1);
+      assert(JSON.parse(db['SiriBridge.v1.history'])[0].messages.length<=2*n);
+    }
+  }
+  run({session});
+  assert.equal(db['SiriBridge.v1.history'],'');
+});
+test('guided control list restricts provider, supported tasks and stored choices to one preset',()=>{
+  const template=execFileSync('python3',['-B','-c',
+    "from build_site import OUT,preset,yaml; doc=yaml.safe_load(OUT.read_bytes()); print(yaml.safe_load(preset(doc,'deepseek','DeepSeek',[]))['http']['script'][2]['argument'])"
+  ],{cwd:new URL('.',import.meta.url),encoding:'utf8'}).trim();
+  const options={chatRoute:chat.deepseek,deepseekKey:keys.deepseekKey};
+  const {settings,run}=settingsDevice(options,template);
+  const list=settings({action:'load'});
+  assert.deepEqual(list.controls.map(c=>c.field),['chatRoute','composeRoute','visionRoute','memoryRoute']);
+  assert(list.controls.every(c=>c.options.every(o=>!o.value.includes('/') || o.value.startsWith('deepseek/'))));
+  assert.equal(settings({action:'load',id:'openai'}).status,400);
+  assert(settings({action:'choose',values:{imageRoute:art.gemini}}).error);
+  assert(!settings({action:'choose',values:{composeRoute:'inherit'}}).error);
+  const ua='WritingTools';
+  assert.equal(run({template,options,ua,result:ds}).request.model,'deepseek-flash');
+  assert(run({options,ua}).pass);
 });

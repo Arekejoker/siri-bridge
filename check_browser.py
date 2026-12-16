@@ -39,12 +39,12 @@ with sync_playwright() as pw:
     for service,size in [('openai',64),('claude',16),('gemini',32),('deepseek',8)]:
         page.select_option('#service',service)
         page.click('#next')
-        assert page.locator('input:checked').count()==0
-        assert page.locator('#options input').count()==size.bit_length()-1
+        assert page.locator('#options select:has(option[value=on]:checked)').count()==0
+        assert page.locator('#options select').count()==size.bit_length()-1
         urls=page.evaluate('''() => {
-          const fields = Array.from(document.querySelectorAll('#options input'));
+          const fields = Array.from(document.querySelectorAll('#options select'));
           return Array.from({length:2**fields.length}, (_,i)=>{
-            fields.forEach((f,j)=>{ if(f.checked!==Boolean(i & (1<<j))) f.click() });
+            fields.forEach((f,j)=>{ f.selectedIndex=Number(Boolean(i & (1<<j))); f.dispatchEvent(new Event('change')) });
             return [document.querySelector('#open').href,document.querySelector('#download').href];
           });
         }''')
@@ -59,7 +59,7 @@ with sync_playwright() as pw:
         assert page.locator('#keyName').text_content().lower().startswith(service)
         if service=='deepseek': check_width()
         page.click('#install .back')
-        assert page.locator('input:checked').count()==size.bit_length()-1
+        assert page.locator('#options select:has(option[value=on]:checked)').count()==size.bit_length()-1
         page.click('#features .back')
     assert not errors,errors
     print(count,'browser selections passed')

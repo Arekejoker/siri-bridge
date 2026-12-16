@@ -63,7 +63,9 @@ function enabledFeatures(opts,chatName) {
   const route = id => selectRoute(opts,id)?.name || '待设置';
   const providers = ['对话 '+chatName];
   if (opts.compose === true) providers.push('写作 '+route('compose'));
-  if (opts.vision === true || opts.pdf === true) providers.push('附件 '+route('vision'));
+  if (opts.vision) providers.push('识图 '+route('vision'));
+  if (opts.pdf) providers.push('PDF '+route('pdf'));
+  if (opts.web) providers.push('联网 '+route('web'));
   if (opts.image === true) providers.push('绘图 '+route('image'));
   return providers.join('，')+'。已开启：' + list(true) + '。已关闭：' + list(false) + '。';
 }
