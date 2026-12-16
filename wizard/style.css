@@ -41,7 +41,6 @@ details{font-size:14px}details p{margin-bottom:8px}
 .option small{display:block;margin-top:2px}
 .option{align-items:stretch;flex-direction:column;gap:6px}
 .option select{appearance:auto;-webkit-appearance:menulist;height:44px;padding:0 10px;border:1px solid var(--rule);background:var(--base);font-size:16px}
-.guide{padding:0 0 0 1.5em;font-size:14px;margin:18px 0}.guide li{margin-bottom:9px;padding-left:4px}.guide li::marker{color:var(--accent);font-weight:700}
 .secondary{justify-content:center;gap:23px;font-size:14px}
 #copied:empty,#extraHelp:empty{display:none}
 code{display:block;overflow-wrap:anywhere;border-radius:10px;padding:10px;background:var(--base);user-select:all;-webkit-user-select:all}
@@ -50,7 +49,7 @@ code{display:block;overflow-wrap:anywhere;border-radius:10px;padding:10px;backgr
 footer{padding:18px 7px}footer summary{color:var(--soft);font-size:13px}
 footer small{display:block;padding:6px 0}footer details{border-bottom:1px solid var(--rule)}
 footer details:last-of-type{margin-bottom:8px}footer details[open]{padding-bottom:11px}
-@media(max-width:365px){main{padding-inline:10px}.pair{font-size:13px}.guide{font-size:13px}#version{padding:4px 7px}}
+@media(max-width:365px){main{padding-inline:10px}.pair{font-size:13px}#version{padding:4px 7px}}
 
 .local{display:block;margin-top:10px;padding:13px;border:1px solid var(--accent);border-radius:13px;text-align:center;font-weight:600}
 #choices button{display:grid;grid-template-columns:1fr auto auto;gap:10px;text-align:left;align-items:center;width:100%;padding:16px 2px;border-bottom:1px solid var(--rule)}
@@ -60,3 +59,12 @@ footer details:last-of-type{margin-bottom:8px}footer details[open]{padding-botto
 #choices small{text-align:right}#back{color:var(--accent);margin:-8px 0 12px;font-size:14px}
 #wrongHost{color:var(--soft);font-size:14px}#copyResult:empty{display:none}
 @media(max-width:355px){#choices button{gap:6px;font-size:15px}#choices small{font-size:12px}}
+
+#stashHelp{margin:20px 0 0;scroll-margin-top:16px}
+#stashHelp h2{font-size:18px;margin:0 0 8px;line-height:1.4}
+#stashHelp p{color:var(--ink);font-size:15px;margin:6px 0}
+#stashHelp b{color:var(--accent)}
+#stashHelp:not([hidden]) + .sb-address{margin-top:10px;border-color:var(--accent)}
+#stashHelp:not([hidden]) + .sb-address .local{background:var(--primary);border-color:transparent;color:white}
+#stashHelp:not([hidden]) + .sb-address button{color:var(--accent);background:transparent;border-color:var(--rule)}
+#alternatives{margin-top:16px;border-top:1px solid var(--rule);padding-top:6px}

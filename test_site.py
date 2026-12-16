@@ -90,7 +90,7 @@ def check_site(directory=DEST):
     assert {p.name for p in (directory / 'packs').iterdir()} == files
     assert {p.name for p in directory.iterdir()} == {'packs','aoman.jpg','catalog.js','index.html',
                                                      'style.css','app.js','install.html','install.js','SiriBridge.stoverride',
-                                                     'clients','clients.js','stash.html','address.css','address.js','progress.css','progress.js'}
+                                                     'clients','clients.js','stash.html','address.css','address.js','progress.css','progress.js','stash-help.js'}
     print(f'Validated {len(files)} keyless presets')
 
 

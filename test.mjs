@@ -915,6 +915,13 @@ test('native help, missing-key prompt and tile before and after refresh point to
     assert(text.includes('API Key') && text.includes('不上传给作者'));
   }
   const {run}=phone();
+  const check=run({words:'让千问测试插件',options:{key:''}});
+  assert.equal(check.calls.length,0);
+  assert(check.fields.content.includes('Stash 首页') && check.fields.content.includes(page));
+  assert(cfg.desc.startsWith('填写 API Key'));
+  assert.match(first.title,/勿填密钥/);
+  const fresh=run({script:cfg.tiles[0]});
+  assert(fresh.reply.content.startsWith('点此填写 API Key'));
   const missing=run({options:{key:''}});
   assert.equal(missing.calls.length,0);
   assert(missing.fields.content.includes(page));

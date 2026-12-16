@@ -71,6 +71,9 @@ with sync_playwright() as pw:
     assert page.is_disabled('#nextModels') and not page.is_visible('#models')
     assert not page.locator('#controls option[value*="/"]').count()
     assert page.locator('#key').get_attribute('type') == 'password'
+    assert '在这里粘贴 OpenAI API Key' == page.locator('#key').get_attribute('placeholder')
+    assert page.locator('#key').evaluate('el=>el.getBoundingClientRect().bottom<innerHeight')
+    assert page.is_visible('#saveKey')
     assert page.locator('#service option').all_text_contents()==['OpenAI','Anthropic','Gemini','DeepSeek','自定义']
     assert not page.is_visible('#customFields')
     assert not page.is_visible('#manage')
@@ -88,7 +91,7 @@ with sync_playwright() as pw:
     assert page.input_value('#key') == 'sk-demo-only'
     page.click('#saveKey')
     page.wait_for_selector('#manage')
-    assert page.is_visible('#privacy')
+    assert page.is_visible('#privacy') and not page.is_visible('#saveKey')
     assert page.input_value('#key') == '' and not page.is_visible('#key')
     page.wait_for_selector('select[name=chatRoute] option[value="openai/gpt-6-example"]', state='attached')
     assert not page.is_visible('#models')

@@ -22,10 +22,12 @@ function selectClient(id) {
   const url=new URL(file,location.href).href;
   const ok=location.protocol==='https:' && (stash || new URL('.', location.href).href===catalog.base);
   element('clientTitle').textContent=name+(stash?' · 覆写':id==='shadowrocket'?' · 模块':' · '+tips[id][0]);
-  element('intro').textContent=stash?'适用 Stash 5.0+。完整版已内嵌脚本，导入后可混用多家模型。':
+  element('intro').textContent=stash?'适用 Stash 5.0+。先停用旧版覆写，导入后回到此页填写 API Key。':
     '测试版 · 安装时需从本站下载脚本。请保持下载地址可访问，等脚本加载完再测试。'+
     (id==='quantumult'?' 请先验证文字回复和图片显示，确认前暂缓付费绘图。':'');
-  element('scriptsHint').hidden=stash;
+  element('stashHelp').hidden=element('stashChecks').hidden=!stash;
+  element('otherHelp').hidden=element('scriptsHint').hidden=stash;
+  element('alternatives').hidden=!ok;
   element('wrongHost').hidden=ok;
   element('links').hidden=!ok;
   element('simple').hidden=!stash;
@@ -34,7 +36,7 @@ function selectClient(id) {
   element('resource').textContent=element('file').href=url;
   element('manualHint').textContent=tips[id][1];
   element('copyResult').textContent='';
-  element('links').querySelector('details').open=false;
+  element('alternatives').querySelector('details').open=false;
   showProgress(2);
   element('picker').hidden=true;
   element('package').hidden=false;

@@ -25,7 +25,7 @@ http:
 tiles:
   - name: SiriBridgeStatus
     title: 'SiriBridge · 配置 API Key ↗'
-    content: '点此打开本机设置，管理密钥与模型'
+    content: '点此填写 API Key → 选服务商 → 保存并读取模型'
     url: 'https://siribridge.invalid/'
     interval: 120
     icon: 'waveform'

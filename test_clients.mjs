@@ -91,7 +91,10 @@ for (const [id,{file}] of Object.entries(catalog.clients)) {
     assert.match(page.body,/type="password"/);
     assert.equal(page.headers['Cache-Control'],'no-store');
     assert.equal((await run({url:origin+'/settings',method:'POST',headers:{},body:'{}'})).status,qx?'HTTP/1.1 403 Forbidden':403);
-    assert.match((await ask('让千问测试插件')).body,/已在本机生效/);
+    const check=(await ask('让千问测试插件')).body;
+    assert.match(check,/已在本机生效/);
+    assert.match(check,/Safari/);
+    assert.doesNotMatch(check,/Stash 首页/);
     assert.equal(await run({url:siri,method:'POST',headers:{},body:'{}'}),null);
     assert((await settings({action:'saveKey',key:secret})).hasKey);
     const pic=await ask('让千问测试图片');

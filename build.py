@@ -57,9 +57,9 @@ def build():
     metadata['homepage'] = metadata['openUrl']
     # Display only. Never interpolate an editable address into script arguments.
     metadata['arguments'] = {
-        'setupAddress': dict(type='input', title='本机设置网址 · 长按复制',
+        'setupAddress': dict(type='input', title='勿填密钥 · 设置网址长按复制',
                              default=metadata['openUrl'],
-                             description='仅供复制，勿填密钥。请在本机网页保存密钥并选择模型。启用后用 Safari 打开，或点首页「SiriBridge · 配置 API Key ↗」卡片。密钥保存在本机，不上传给作者。'),
+                             description='启用后回 Stash 首页，向下滚动，点「SiriBridge · 配置 API Key ↗」卡片。找不到？用 Safari 打开上方网址，选服务商后粘贴 API Key。密钥保存在本机，不上传给作者。'),
         **fields,
     }
     form = yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True, width=500).strip()

@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="progress.css">
   <script defer src="progress.js"></script>
   <script defer src="address.js"></script>
+  <script defer src="stash-help.js"></script>
   <script defer src="catalog.js"></script>
   <script defer src="install.js"></script>
 </head>
@@ -25,8 +26,9 @@
   <ol id="progress" aria-label="设置进度" hidden></ol>
   <article>
     <h1>在 iPhone 上安装 SiriBridge</h1>
-    <p>先停用旧版 Siri 覆写。导入后启用新版，保持 Stash 已连接。</p>
+    <p>先停用旧版 Siri 覆写。导入后回到此页填写 API Key。</p>
     <a id="open" class="primary" href="SiriBridge.stoverride">用 Stash 导入完整版 ↗</a>
+    <div id="stashHelp"></div>
     <a class="local" href="https://siribridge.invalid/" rel="noreferrer" target="_blank">已启用？配置 API Key ↗</a>
     <p class="note">密钥在手机上的 Stash 中保存。刷新列表和调用模型时会发给所选服务商。遇到证书警告请停止。</p>
     <div class="check">

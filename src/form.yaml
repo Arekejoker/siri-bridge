@@ -1,9 +1,11 @@
 name: SiriBridge · Stash
 desc: |-
+  填写 API Key → 启用覆写后，回 Stash 首页向下滚动，点「SiriBridge · 配置 API Key ↗」卡片。
+  找不到卡片？保持 Stash 已连接，用 Safari 打开
   https://siribridge.invalid/
-  配置 API Key 请用 Safari 打开上方网址，或启用后点 Stash 首页的 SiriBridge 卡片。密钥保存在本机，不上传给作者。刷新和调用时会发送给对应服务商。API 单独计费。
+  选服务商，粘贴密钥，点「保存并读取模型」。密钥保存在本机，不上传给作者。刷新和调用时会发送给对应服务商。API 单独计费。
 openUrl: https://siribridge.invalid/
-version: 0.1.0-beta.10
+version: 0.1.0-beta.11
 author: 傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm
 category: AI
 arguments-version: 1

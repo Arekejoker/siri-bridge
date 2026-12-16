@@ -44,6 +44,22 @@ with sync_playwright() as pw:
         assert page.locator('#progress li').count()==5
         assert page.locator('#progress li:nth-child('+str(number)+')[aria-current=step]').count()==1
         assert page.locator('#progress .complete').count()==number-1
+    def check_stash_return(button):
+        guide=page.locator('#stashHelp')
+        assert guide.is_visible()
+        assert 'Stash 首页' in guide.inner_text()
+        assert 'SiriBridge · 配置 API Key ↗' in guide.inner_text()
+        assert page.locator('#stashHelp + .sb-address .local').get_attribute('href')=='https://siribridge.invalid/'
+        # Exercise the return path without launching a real proxy client.
+        page.evaluate('''selector=>{
+          const a=document.querySelector(selector);
+          a.addEventListener('click',e=>e.preventDefault(),{once:true});
+          a.click();
+          document.dispatchEvent(new Event('visibilitychange'));
+        }''', button)
+        stage(2)
+        assert page.locator('#stashHelp + .sb-address .local').evaluate(
+            'el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight')
     stage(1)
     check_address('#picker')
     assert page.locator('#choices button').count()==5
@@ -66,7 +82,11 @@ with sync_playwright() as pw:
             assert json.loads(query['remote-resource'][0])=={'rewrite_remote':[target+', tag=SiriBridge, enabled=true']}
         else:
             assert list(query.values())==[[target]]
-        page.click('#links summary')
+        if client=='stash':
+            check_stash_return('#launch')
+        else:
+            assert not page.is_visible('#stashHelp') and page.is_visible('#otherHelp')
+        page.click('#alternatives summary')
         assert page.locator('#resource').text_content()==target
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.click('#back')
@@ -88,6 +108,7 @@ with sync_playwright() as pw:
     check_width()
     page.click('#continue')
     check_width()
+    check_stash_return('#open')
     check_address('#install', denied=True)
     page.evaluate("Object.defineProperty(navigator, 'clipboard', {value:{writeText: async s=>window.copyForTest=s}})")
     page.click('#copy')
@@ -137,6 +158,7 @@ with sync_playwright() as pw:
     assert page.locator('#open').is_visible() and page.locator('.local').is_visible()
     assert not page.locator('input,textarea').count()
     stage(2)
+    check_stash_return('#open')
     check_address('article')
     check_address('article', denied=True)
     page.click('summary')

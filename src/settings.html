@@ -50,15 +50,8 @@ __PROGRESS_CSS__
 <section id="keys">
 <h2 tabindex="-1">配置 API Key</h2>
 <label for="service">选择服务商</label><select id="service"></select>
-<p>保存后自动读取模型。可以先添加多个账户，再一起选模型。</p>
+
 <div class="flex"><h2 id="name">API 密钥</h2><span id="badge"></span></div>
-<div id="privacy">
-<p><strong>本机设置</strong> · 密钥保存在当前代理客户端的脚本存储中，不上传给插件作者或下载站。</p>
-<p>保存密钥并读取列表、手动刷新或调用 API 时，插件会把密钥发给对应的模型服务商用于验证。</p>
-<details><summary>密钥如何保存？</summary>
-<p>密钥以明文保存在本机，未使用系统钥匙串。其他能访问脚本存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p>
-</details>
-</div>
 <p id="customSummary" hidden></p>
 <div id="entry">
 <div id="customFields" hidden>
@@ -73,8 +66,15 @@ __PROGRESS_CSS__
 </div>
 <input id="key" aria-describedby="privacy" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048" aria-label="API 密钥" placeholder="粘贴完整 API Key">
 <p>保存后不再显示完整密钥。</p>
-<button id="saveKey" class="action">保存并读取模型</button>
 </div>
+<div id="privacy">
+<p><strong>本机设置</strong> · 密钥保存在当前客户端，不上传给插件作者或下载站。</p>
+<p>读取列表或调用 API 时，密钥会发给对应的模型服务商。</p>
+<details><summary>密钥如何保存？</summary>
+<p>密钥以明文保存在本机，未使用系统钥匙串。其他能访问脚本存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p>
+</details>
+</div>
+<button id="saveKey" class="action">保存并读取模型</button>
 <div class="flex" id="manage"><button id="replace">更换密钥</button><button id="delete">移除密钥</button></div>
 <div class="flex"><small id="time"></small><button id="refresh" style="flex-shrink:0">↻ 刷新模型</button></div>
 <p id="keyStatus" role="status"></p>
@@ -127,6 +127,7 @@ function keyGate() {
   if (!current) return;
   const ids=new Set(current.controls.flatMap(c=>c.options.filter(o=>o.live).map(o=>o.value)));
   const count=[...ids].filter(value=>value.startsWith(current.id+'/')).length;
+  el('saveKey').hidden=el('entry').hidden;
   const editing=current.hasKey && !el('entry').hidden;
   const ready=current.hasKey && count && !editing;
   el('nextModels').disabled=busy || !ready;
@@ -196,7 +197,7 @@ function render(state,draft) {
   el('customFields').hidden=!custom;
   el('format').value=state.config?.api || 'chat';
   el('base').value=state.config?.base || '';
-  el('key').placeholder=state.config?'同一地址留空可保留原密钥':'粘贴完整 API Key';
+  el('key').placeholder=state.config?'同一地址留空可保留原密钥':'在这里粘贴 '+(custom?'专用':name(state.id))+' API Key';
   el('customSummary').hidden=!state.config;
   el('customSummary').textContent=state.config ?
     [state.config.base,el('format').selectedOptions[0].textContent].join(' · '):'';

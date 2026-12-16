@@ -76,6 +76,7 @@ def build_clients(doc, dest, base):
     folder.mkdir(exist_ok=True)
     defaults = {k:v.get('default','') for k,v in doc['arguments'].items() if k != 'setupAddress'}
     defaults.update({k: spec['default'] for k, spec in model_fields().items()})
+    defaults['portable'] = True
     result = {}
     scripts = {}
     for client, (name, filename) in CLIENTS.items():

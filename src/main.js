@@ -107,9 +107,11 @@ function runFull() {
   if (command === 'check') {
     const code = String(Math.floor(Math.random() * 9000) + 1000);
     console.log('SiriBridge 本机测试 ' + code);
-    const details=selected ? '对话服务商为 '+selected.name+'。'+(selected.key?'已填写密钥，尚未验证。':'尚未填写密钥。') :
+    const setup=opts.portable ? '用 Safari 打开 https://siribridge.invalid/ 填写 API Key。' :
+      '回 Stash 首页向下滚动，点「SiriBridge · 配置 API Key ↗」卡片。也可用 Safari 打开 https://siribridge.invalid/ 。';
+    const details=selected ? (selected.key?'对话服务商为 '+selected.name+'，已填写密钥，尚未验证。':setup) :
       opts.chat?'请检查默认对话模型。':'文字问答已关闭。';
-    return answer('SiriBridge 已在本机生效，未调用模型。版本 __BRIDGE_VERSION__。'+details+'本次校验码 '+code+'。');
+    return answer('SiriBridge 已在本机生效，未调用模型。版本 __BRIDGE_VERSION__。本次校验码 '+code+'。'+details);
   }
   function localIssue(reason) {
     save('status',{feature:'未调用模型',result:reason,at:Date.now()});
