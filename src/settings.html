@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SiriBridge · 本机设置</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f5fb;--card:white;--ink:#172039;--muted:#56627a;--line:#dfe5ee;--accent:#2454ca;--green:#19744a;--red:#be3345}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1220;--card:#191f30;--ink:#f6faff;--muted:#adbad2;--line:#313b52;--accent:#96baff;--green:#65ddb0;--red:#ff9f9d}}
+[hidden]{display:none!important}*{box-sizing:border-box}body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+main{padding:26px 16px 52px;margin:auto;max-width:535px}
+header,.flex{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header{margin:0 3px 20px}h1{font-size:25px;margin:0;letter-spacing:-.9px}small,p{font-size:13px;color:var(--muted);margin:6px 0}header small{color:var(--accent);font-weight:600}
+section{border-radius:19px;background:var(--card);border:1px solid var(--line);padding:17px;margin:13px 0}
+button,input,select{border:0;font:inherit;color:inherit;border-radius:11px;min-height:44px}
+button,select{cursor:pointer}input,select{font-size:16px;background:var(--bg);border:1px solid var(--line);padding:11px;width:100%;margin:6px 0}
+button{color:var(--accent);font-size:14px;background:transparent;font-weight:600;padding:0 3px}
+label{font-weight:550;display:block;margin-top:10px}button:disabled{opacity:.45}#delete{color:var(--red)}
+.action{background:#305bdb;color:#fff;width:100%;margin-top:9px;font-size:15px}
+#badge{font-size:13px;color:var(--green)}#notes{padding:0 4px}
+#message:not(:empty){background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--line);position:sticky;top:4px;color:var(--accent);z-index:2}#message.error:not(:empty){color:var(--red)}
+h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--line);font-size:12px;border-radius:30px;padding:5px 11px;color:var(--muted)}
+</style>
+<main>
+<header><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div><span id="tag">Stash</span></header>
+<p id="message" role="status">正在读取本机设置…</p>
+<div id="panel" hidden>
+<label for="service">管理服务商</label><select id="service"></select>
+<p id="routing"></p>
+<section>
+<div class="flex"><h2 id="name">API 密钥</h2><span id="badge"></span></div>
+<div id="entry">
+<input id="key" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="2048" aria-label="API 密钥" placeholder="粘贴完整 API Key">
+<p>保存在本机脚本存储，未使用系统钥匙串。保存后不回显。</p>
+<button id="saveKey" class="action">保存到本机</button>
+</div>
+<div class="flex" id="manage"><button id="replace">更换密钥</button><button id="delete">移除密钥</button></div>
+</section>
+<section id="models">
+<div class="flex"><h2>模型选择</h2><button id="refresh">↻ 刷新模型</button></div>
+<p id="time"></p>
+<div id="controls"></div>
+<p>保存后下次请求生效。刷新只更新列表，能否调用以实际响应为准。</p>
+<button id="choose" class="action">保存模型选择</button>
+</section>
+<div id="notes"><b>试一句「让千问测试插件」</b>
+<p>查看校验码不调用模型。再说「让千问测试模型」可验证权限，可能产生费用。</p>
+<p>此处管理各家密钥与模型。要换默认服务商或开启绘图，请回到 Stash 的覆写参数。简明版请重新使用安装向导。</p></div>
+</div>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+let current,busy=false;
+function notify(text,bad=false) {
+  el('message').textContent=text;
+  el('message').classList.toggle('error',bad);
+}
+function render(state) {
+  current=state;
+  const name=id=>state.providers.find(p=>p.id===id)?.name || '';
+  el('service').replaceChildren(...state.providers.map(p=>new Option(p.name,p.id)));
+  el('service').value=state.id;
+  el('routing').textContent='默认对话 · '+name(state.chat)+'　绘图 · '+(name(state.image)||'未开启');
+  el('name').textContent=name(state.id)+' 密钥';
+  el('badge').style.color=state.hasKey?'var(--green)':'var(--muted)';
+  el('badge').textContent=state.hasKey?'已保存':'未设置';
+  el('entry').hidden=state.hasKey;
+  el('key').value='';
+  el('manage').hidden=!state.hasKey;
+  el('replace').textContent='更换密钥';
+  el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):
+    '内置推荐已就绪。保存密钥后可获取账户可见的型号。';
+  el('controls').replaceChildren();
+  for (const c of state.controls) {
+    const label=document.createElement('label'), select=document.createElement('select');
+    label.textContent=c.group==='chat'?'对话模型':'绘图模型';
+    select.name=c.field;
+    select.style.fontWeight='400';
+    select.add(new Option('跟随 Stash · '+(c.defaults.find(o=>o.value===c.base)?.label || c.base),''));
+    const tags=new Map(c.defaults.map(o=>[o.value,o.label]));
+    const extra=c.defaults.map(o=>o.value).filter(v=>!c.models.includes(v));
+    if (c.selected && !tags.has(c.selected) && !c.models.includes(c.selected)) extra.unshift(c.selected);
+    for (const [title,items] of [['接口返回',c.models],['内置与已选',extra]]) {
+      if (!items.length) continue;
+      const group=document.createElement('optgroup');
+      group.label=title;
+      for (const id of items) group.append(new Option(tags.has(id)?tags.get(id)+' · '+id:id,id));
+      select.append(group);
+    }
+    select.value=c.selected;
+    label.append(select);
+    el('controls').append(label);
+  }
+  el('panel').hidden=false;
+}
+async function call(action,data={}) {
+  if (busy) return;
+  if (!['saveKey','load'].includes(action) && el('key').value) return notify('请先保存密钥。',true);
+  busy=true;
+  const id=el('service').value;
+  document.querySelectorAll('button,select,input').forEach(x=>x.disabled=true);
+  notify(action==='refresh'?'正在从官方 API 读取模型…':'处理中…');
+  try {
+    const res=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+      headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data})});
+    if (!res.ok) throw Error();
+    const state=await res.json();
+    if (state.error) { notify(state.error,true); return; }
+    render(state);
+    notify(({load:'',saveKey:'密钥已保存。可点「刷新模型」核对列表。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'列表已更新。请选择型号后保存。'})[action]);
+  } catch {
+    el('service').value=current?.id || '';
+    notify('无法读取本机设置。检查 Stash 连接和覆写版本后重新打开此页。',true);
+  } finally {
+    busy=false;
+    document.querySelectorAll('button,select,input').forEach(x=>x.disabled=false);
+    el('refresh').disabled=!current?.hasKey;
+  }
+}
+el('service').onchange=()=>{el('key').value='';call('load')};
+el('replace').onclick=()=>{
+  el('key').value='';
+  el('entry').hidden=!el('entry').hidden;
+  el('replace').textContent=el('entry').hidden?'更换密钥':'取消更换';
+};
+el('delete').onclick=()=>{if(confirm('移除此服务商的密钥和模型选择，并清除会话记忆和待确认绘图？'))call('remove')};
+el('saveKey').onclick=()=>{
+  const key=el('key').value.trim();
+  if (!key) return notify('请先粘贴 API 密钥。',true);
+  if (current.hasKey && !confirm('更换密钥会重置本服务商的模型选择，并清除会话记忆和待确认绘图。继续吗？')) return;
+  el('key').value='';
+  call('saveKey',{key});
+};
+el('choose').onclick=()=>call('choose',{values:Object.fromEntries([...document.querySelectorAll('#controls select')].map(x=>[x.name,x.value]))});
+el('refresh').onclick=()=>call('refresh');
+window.addEventListener('pagehide',()=>{el('key').value=''});
+call('load');
+</script></html>

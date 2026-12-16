@@ -61,7 +61,7 @@ function selectProvider() {
   });
   byId('limits').textContent = '所选功能交给 ' + provider.label +
     '，其他功能可能仍由千问处理。' +
-    (picker.value === 'openai' ? '' : '联网和绘图仅在 OpenAI 版提供。');
+    (picker.value === 'openai' ? '' : picker.value === 'gemini' ? '联网搜索仅限 OpenAI。' : '可选 OpenAI 或 Gemini 版使用绘图。');
   updateLinks();
 }
 

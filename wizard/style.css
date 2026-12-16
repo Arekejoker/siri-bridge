@@ -55,3 +55,5 @@ footer{padding:18px 7px}footer summary{color:var(--soft);font-size:13px}
 footer small{display:block;padding:6px 0}footer details{border-bottom:1px solid var(--rule)}
 footer details:last-of-type{margin-bottom:8px}footer details[open]{padding-bottom:11px}
 @media(max-width:365px){main{padding-inline:10px}.pair{font-size:13px}.steps{font-size:12px}.guide{font-size:13px}#version{padding:4px 7px}}
+
+.local{display:block;margin-top:10px;padding:13px;border:1px solid var(--accent);border-radius:13px;text-align:center;font-weight:600}

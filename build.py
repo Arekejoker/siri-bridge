@@ -1,5 +1,6 @@
 """Produce a self-contained Stash override. No network, environment or secret inputs."""
 import argparse
+import json
 import base64
 from pathlib import Path
 from textwrap import indent
@@ -11,7 +12,8 @@ OUT = ROOT / 'dist/SiriBridge.stoverride'
 SCRIPTS = {
     'SiriBridgeRequest': 'frames sample extras compose bytes storage usage images input providers controls main',
     'SiriBridgePicture': 'sample bytes storage picture',
-    'SiriBridgeStatus': 'storage usage tile',
+    'SiriBridgeStatus': 'providers storage usage tile',
+    'SiriBridgeSettings': 'storage providers catalog settings',
 }
 
 def source(name):
@@ -31,6 +33,10 @@ def build():
     for name, files in SCRIPTS.items():
         code = '\n'.join(source(file + '.js') for file in files.split())
         code = code.replace('__BRIDGE_VERSION__', metadata['version'])
+        if name == 'SiriBridgeSettings':
+            models = {k: v['options'] for k, v in fields.items() if k.lower().endswith('model')}
+            code = code.replace('__MODELS__', json.dumps(models, ensure_ascii=False))
+            code = code.replace('__PAGE__', json.dumps(source('settings.html'), ensure_ascii=False))
         if name == 'SiriBridgePicture':
             avatar = (ROOT / 'assets/aoman.jpg').read_bytes()
             code = code.replace('__AUTHOR_JPG__', base64.b64encode(avatar).decode('ascii'))

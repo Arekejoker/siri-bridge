@@ -22,7 +22,9 @@ function phone() {
   const db = {};
   function run({script=main, template=script.argument, options={}, words='让千问你好', session='', ua='Siri (iPhone)', method='POST',raw,
     body={input:[user(words)]}, urlOverride, code=200, error=null, result=say('你好👋'),badArgs=false,write=true}={}) {
-    const settings={...defaults,key:fake,...options};
+    const {key=fake,deepseekKey,claudeKey,geminiKey,...argsOnly}=options;
+    const vault={openai:key,deepseek:deepseekKey,claude:claudeKey,gemini:geminiKey};
+    const settings={...defaults,...argsOnly};
     const args=template?.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(settings[name]));
     if (script===main && template===main.argument) assert.deepEqual(JSON.parse(args),settings);
     const calls=[], done=[], logs=[];
@@ -33,7 +35,7 @@ function phone() {
       Date:class extends Date {static now(){return time}},
       $request:{url:requestUrl,method,body:JSON.stringify(body),headers:{'User-Agent':ua,Authorization:'phone-secret',Cookie:'phone-cookie'}},
       $argument:badArgs?'broken':args,
-      $persistentStore:{read:k=>db[k],write:(v,k)=>{if(!write)return false;db[k]=v;return true}},
+      $persistentStore:{read:k=>db[k]??(k.startsWith('SiriBridge.v1.credential.')?JSON.stringify(vault[k.split('.').at(-1)]):undefined),write:(v,k)=>{if(!write)return false;db[k]=v;return true}},
       $httpClient:{post:(c,cb)=>{
         assert.equal(c['auto-redirect'],false);
         calls.push(JSON.parse(JSON.stringify(c)));
@@ -60,10 +62,10 @@ function phone() {
   }
   return {run,db,advance:ms=>{time+=ms},expire:()=>{time+=600001},nextDay:()=>{time+=86400000}};
 }
-test('one host, local payloads, no key in download, all optional uploads off',()=>{
-  assert.deepEqual(cfg.http.mitm,['prod-yabuli.qianwen.com']);
+test('one extension plus local settings, local payloads, no key in download, all optional uploads off',()=>{
+  assert.deepEqual(cfg.http.mitm,['siribridge.invalid','prod-yabuli.qianwen.com']);
   for(const p of Object.values(cfg['script-providers']))assert.deepEqual(Object.keys(p),['payload']);
-  assert.equal(defaults.key,'');
+  assert(!Object.keys(defaults).some(k=>/key$/i.test(k)));
   for(const field of ['memory','image','vision','pdf','compose'])assert.equal(defaults[field],false);
   assert(!picture.argument && !cfg.tiles[0].argument);
   assert(!new RegExp(main.match).test(url+'responses/other'));
@@ -675,4 +677,119 @@ test('guided mode ignores an old voice selection, stays on the chosen provider a
   assert.equal(change.calls.length,0);
   assert.match(change.fields.content,/简明版/);
   assert.match(ask('让千问联网搜索今天的新闻').fields.content,/安装向导/);
+});
+
+const local=cfg.http.script[2];
+const origin='https://siribridge.invalid';
+const settingsHeaders={Origin:origin,'X-SiriBridge':'local','Content-Type':'application/json'};
+function settingsDevice(options={}) {
+  const device=phone();
+  const requests=[];
+  function settings(data, pages=[], headers=settingsHeaders, failWrite=false) {
+    const replies=[];
+    const page=!data;
+    const url=origin+(page?'/':'/settings');
+    assert.match(url,new RegExp(local.match));
+    const opts={...defaults,...options};
+    scripts[local.name].runInNewContext({
+      $argument:local.argument.replace(/\$\{args\.(\w+)\|json\}/g,(_,name)=>JSON.stringify(opts[name])),
+      $request:{url,headers,method:page?'GET':'POST',body:JSON.stringify(data)},
+      $persistentStore:{read:k=>device.db[k],write:(v,k)=>{if(failWrite)return false;device.db[k]=v;return true}},
+      $httpClient:{get:(req,cb)=>{
+        requests.push(req);
+        const next=pages.shift();
+        if (!next) throw new Error('unexpected request');
+        cb(null,{status:next.code||200},JSON.stringify(next));
+      }},
+      $done:({response})=>replies.push(response)
+    },{timeout:1500});
+    assert.equal(replies.length,1);
+    const r=replies[0];
+    assert.equal(r.headers['Cache-Control'],'no-store');
+    assert.doesNotMatch(r.body,/sk-local-only|fake-gemini|fake-claude|fake-deepseek/);
+    return {status:r.status,...(page?{html:r.body}:JSON.parse(r.body))};
+  }
+  return {...device,settings,requests};
+}
+test('native model parameters are dropdowns and the local settings page masks input',()=>{
+  for(const k of ['model','deepseekModel','claudeModel','geminiModel','imageModel','geminiImageModel']) {
+    const f=cfg.arguments[k];
+    assert.equal(f.type,'select');
+    assert(f.options.length>=2 && f.options.some(o=>o.value===f.default));
+  }
+  const {settings,requests}=settingsDevice();
+  assert.match(settings().html,/type="password"/);
+  for(const h of [{},{...settingsHeaders,Origin:'https://example.org'},{...settingsHeaders,'Content-Type':'text/plain'}]){
+    assert.equal(settings({action:'saveKey',key:'sk-local-only'},[],h).status,403);
+  }
+  assert(!settings({action:'load'}).hasKey);
+  assert.equal(settings({action:'load',id:'__proto__'}).status,400);
+  assert(!settings({action:'saveKey',key:'sk-local-only'},[],settingsHeaders,true).hasKey);
+  assert(settings({action:'saveKey',key:'sk-local-only'}).hasKey);
+  assert(settings({action:'load'}).hasKey);
+  assert(!settings({action:'remove'}).hasKey);
+  assert.equal(requests.length,0);
+});
+test('runtime choices are applied on the next query, survive failed refresh, and reject unknown IDs',()=>{
+  const {settings,run,requests}=settingsDevice();
+  settings({action:'saveKey',key:'sk-local-only'});
+  const result=settings({action:'refresh'},[{data:[{id:'gpt-6-abc'},{id:'gpt-image-3'},{id:'gpt-6-realtime'},
+    {id:'gpt-6-abc'},{id:'gpt-6?token=oops'},{id:'gpt-6-sk-local-only'}]}]);
+  assert.equal(requests[0].url,'https://api.openai.com/v1/models');
+  assert.equal(requests[0]['auto-redirect'],false);
+  assert.equal(requests[0].headers.Authorization,'Bearer sk-local-only');
+  assert.deepEqual(result.controls.map(c=>c.models),[['gpt-6-abc'],['gpt-image-3']]);
+  assert(settings({action:'choose',values:{model:'gpt-made-up',imageModel:''}}).error);
+  assert(!settings({action:'choose',values:{model:'gpt-6-abc',imageModel:'gpt-image-3'}}).error);
+  const failed=settings({action:'refresh'},[{code:401}]);
+  assert.match(failed.error,/权限/);
+  assert.equal(failed.controls[0].selected,'gpt-6-abc');
+  const reply=run();
+  assert.equal(reply.request.model,'gpt-6-abc');
+  assert.equal(reply.calls[0].headers.Authorization,'Bearer sk-local-only');
+  assert.equal(run({options:{model:'gpt-6.2-sol'}}).request.model,'gpt-6.2-sol');
+  assert.equal(confirmed(run,{options:{image:true},words:'画一只猫'}).request.model,'gpt-image-3');
+  settings({action:'remove'});
+  assert.equal(run().calls.length,0);
+});
+test('model listings use each vendor authentication scheme and handle cursors',()=>{
+  const {settings,requests}=settingsDevice();
+  for(const [id,key] of [['deepseek',keys.deepseekKey],['claude',keys.claudeKey],['gemini',keys.geminiKey]]){
+    assert(settings({action:'saveKey',id,key}).hasKey);
+  }
+  const dsList=settings({action:'refresh',id:'deepseek'},[{data:[{id:'deepseek-flash'}]}]);
+  assert.deepEqual(dsList.controls[0].models,['deepseek-flash']);
+  assert.equal(requests[0].url,'https://api.deepseek.com/models');
+  assert.equal(requests[0].headers.Authorization,'Bearer '+keys.deepseekKey);
+  const cl=settings({action:'refresh',id:'claude'},[{data:[{id:'claude-a'}],has_more:true,last_id:'abc/def'},
+      {data:[{id:'claude-b'}],has_more:false}]);
+  assert.deepEqual(cl.controls[0].models,['claude-a','claude-b']);
+  assert.equal(requests[2].headers['x-api-key'],keys.claudeKey);
+  assert.match(requests[2].url,/after_id=abc%2Fdef/);
+  const gm=settings({action:'refresh',id:'gemini'},[{models:[{name:'models/gemini-x'},
+    {name:'models/gemini-bad',supportedGenerationMethods:['embedContent']}],nextPageToken:'a=b'},
+    {models:[{name:'models/gemini-3-pro-image'},{name:'models/gemini-nano-banana-3'}]}]);
+  assert.deepEqual(gm.controls.map(c=>c.models),[['gemini-x'],['gemini-3-pro-image','gemini-nano-banana-3']]);
+  assert.equal(requests[4].headers['x-goog-api-key'],keys.geminiKey);
+  assert.match(requests[4].url,/pageToken=a%3Db/);
+  for(const r of requests)assert(!r.url.includes('fake-'));
+});
+test('Gemini drawing binds confirmation to provider and model and serves the actual non-thought image',()=>{
+  const {run}=phone(), options={image:true,imageProvider:'gemini',...keys};
+  const words='让千问画一只猫';
+  const ask=run({words,options});
+  assert.equal(ask.calls.length,0);
+  assert.match(ask.fields.content,/Gemini.*gemini-3.1-flash-image/);
+  const confirm='确认绘图 '+ask.fields.content.match(/确认绘图 (\d{4})/)[1];
+  assert.equal(run({options:{...options,imageProvider:'openai'},words:confirm}).calls.length,0);
+  const prompt=run({options,words}).fields.content;
+  const result={modelVersion:'gemini-3.1-flash-image',candidates:[{finishReason:'STOP',content:{parts:[
+    {thought:true,inlineData:{mimeType:'image/png',data:'broken'}},{inlineData:{mimeType:'image/png',data:png}}]}}]};
+  const r=run({options,words:'确认绘图 '+prompt.match(/确认绘图 (\d{4})/)[1],result});
+  assert.equal(r.calls[0].url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent');
+  assert.equal(r.calls[0].headers['x-goog-api-key'],keys.geminiKey);
+  assert.deepEqual(r.request.generationConfig.responseModalities,['IMAGE']);
+  assert.equal(r.request.contents[0].parts[0].text,'猫');
+  assert.equal(Buffer.from(run({script:picture,method:'GET',urlOverride:imageLocation(r)}).reply.response.body).toString('base64'),png);
+  assert.match(run({words:'查看今日用量'}).fields.content,/Gemini.*绘图 1 次/);
 });

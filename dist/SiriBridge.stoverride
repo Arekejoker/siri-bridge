@@ -20,8 +20,9 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 name: 'SiriBridge · Stash'
-desc: '个人设备使用。停用旧版。前五项选一家服务商，只填对应的一个密钥，先说「让千问测试插件」。启用的内容会发给所选服务商，API 单独计费。'
-version: '0.1.0-beta.3'
+desc: '先启用，再用 Safari 打开 https://siribridge.invalid/ 保存密钥和刷新模型。仅限本机，API 单独计费。'
+openUrl: 'https://siribridge.invalid/'
+version: '0.1.0-beta.4'
 author: '傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm'
 category: 'AI'
 arguments-version: 1
@@ -29,7 +30,7 @@ arguments:
   provider:
     type: select
     title: '默认对话服务商'
-    description: '选择一家，只填同名密钥。语音切换仅影响文字问答，十分钟后恢复。'
+    description: '在本机设置页管理各家密钥。语音切换仅影响文字问答，十分钟后恢复。'
     default: 'openai'
     options:
       - value: openai
@@ -40,22 +41,6 @@ arguments:
         label: Claude
       - value: gemini
         label: Gemini
-  key:
-    type: input
-    title: 'OpenAI API Key'
-    description: '仅发往 api.openai.com。请用专用项目的密钥，不要分享参数页。'
-  deepseekKey:
-    type: input
-    title: 'DeepSeek API Key'
-    description: '仅发往 api.deepseek.com。'
-  claudeKey:
-    type: input
-    title: 'Claude API Key'
-    description: '仅发往 api.anthropic.com。'
-  geminiKey:
-    type: input
-    title: 'Gemini API Key'
-    description: '仅发往 generativelanguage.googleapis.com。'
   chat:
     type: switch
     title: 'Siri 文字问答'
@@ -92,9 +77,19 @@ arguments:
     default: false
   image:
     type: switch
-    title: 'OpenAI 绘图（仅用 OpenAI 密钥，另计费）'
+    title: 'AI 绘图（另计费）'
     description: '仅确认后才调用。主题暂存在本机，60 秒失效，生成图缓存 10 分钟。关闭时保留系统处理。'
     default: false
+  imageProvider:
+    type: select
+    title: '绘图服务商'
+    description: '仅在开启绘图时使用。确认前请核对服务商和模型。'
+    default: openai
+    options:
+      - value: openai
+        label: OpenAI
+      - value: gemini
+        label: Gemini
   style:
     type: input
     title: '自定义对话提示词'
@@ -131,25 +126,50 @@ arguments:
       - value: gemini
         label: Gemini
   model:
-    type: input
-    title: 'OpenAI 模型'
-    default: 'gpt-6.3-astra'
+    type: select
+    title: 'OpenAI 对话'
+    default: gpt-6.3-astra
+    options:
+      - {value: gpt-6.3-astra, label: GPT-6.3 Astra}
+      - {value: gpt-6.2-sol, label: GPT-6.2 Sol}
+      - {value: gpt-6.1-terra, label: GPT-6.1 Terra}
   deepseekModel:
-    type: input
-    title: 'DeepSeek 模型'
-    default: 'deepseek-flash'
+    type: select
+    title: 'DeepSeek 对话'
+    default: deepseek-flash
+    options:
+      - {value: deepseek-flash, label: DeepSeek Flash}
+      - {value: deepseek-v4-pro, label: DeepSeek V4 Pro}
   claudeModel:
-    type: input
-    title: 'Claude 模型'
-    default: 'claude-sonnet-5-5'
+    type: select
+    title: 'Claude 对话'
+    default: claude-sonnet-5-5
+    options:
+      - {value: claude-sonnet-5-5, label: Claude Sonnet 5.5}
+      - {value: claude-opus-5-5, label: Claude Opus 5.5}
   geminiModel:
-    type: input
-    title: 'Gemini 模型'
-    default: 'gemini-3.8-flash'
+    type: select
+    title: 'Gemini 对话'
+    default: gemini-3.8-flash
+    options:
+      - {value: gemini-3.8-flash, label: Gemini 3.8 Flash}
+      - {value: gemini-3.1-pro-preview, label: Gemini 3.1 Pro Preview}
   imageModel:
-    type: input
-    title: 'OpenAI 绘图模型'
-    default: 'gpt-image-2.5-flare'
+    type: select
+    title: 'OpenAI 绘图'
+    default: gpt-image-2.5-flare
+    options:
+      - {value: gpt-image-2.5-flare, label: GPT Image 2.5 Flare}
+      - {value: gpt-image-2.5-sunburst, label: GPT Image 2.5 Sunburst}
+  geminiImageModel:
+    type: select
+    title: 'Gemini 绘图'
+    default: gemini-3.1-flash-image
+    options:
+      - {value: gemini-3.1-flash-image, label: Nano Banana 2}
+      - {value: gemini-3-pro-image, label: Nano Banana Pro}
+      - {value: gemini-3.1-flash-lite-image, label: Nano Banana 2 Lite}
+      - {value: gemini-2.5-flash-image, label: Nano Banana}
   rates:
     type: input
     title: '可选 · 每百万 token 的估算单价（美元）'
@@ -157,6 +177,7 @@ arguments:
 
 http:
   mitm:
+    - siribridge.invalid
     - prod-yabuli.qianwen.com
   script:
     - name: SiriBridgeRequest
@@ -165,12 +186,19 @@ http:
       require-body: true
       max-size: 4194304
       timeout: 120
-      argument: '{"provider":${args.provider|json},"key":${args.key|json},"deepseekKey":${args.deepseekKey|json},"claudeKey":${args.claudeKey|json},"geminiKey":${args.geminiKey|json},"chat":${args.chat|json},"web":${args.web|json},"showSource":${args.showSource|json},"memory":${args.memory|json},"compose":${args.compose|json},"vision":${args.vision|json},"pdf":${args.pdf|json},"image":${args.image|json},"style":${args.style|json},"writingProvider":${args.writingProvider|json},"mediaProvider":${args.mediaProvider|json},"model":${args.model|json},"deepseekModel":${args.deepseekModel|json},"claudeModel":${args.claudeModel|json},"geminiModel":${args.geminiModel|json},"imageModel":${args.imageModel|json},"rates":${args.rates|json}}'
+      argument: '{"provider":${args.provider|json},"chat":${args.chat|json},"web":${args.web|json},"showSource":${args.showSource|json},"memory":${args.memory|json},"compose":${args.compose|json},"vision":${args.vision|json},"pdf":${args.pdf|json},"image":${args.image|json},"imageProvider":${args.imageProvider|json},"style":${args.style|json},"writingProvider":${args.writingProvider|json},"mediaProvider":${args.mediaProvider|json},"model":${args.model|json},"deepseekModel":${args.deepseekModel|json},"claudeModel":${args.claudeModel|json},"geminiModel":${args.geminiModel|json},"imageModel":${args.imageModel|json},"geminiImageModel":${args.geminiImageModel|json},"rates":${args.rates|json}}'
     - name: SiriBridgePicture
       match: '^https://prod-yabuli\.qianwen\.com/siri-bridge-local/[a-f0-9]{32}\.(?:png|jpg|webp)$'
       type: request
       binary-mode: true
       timeout: 10
+    - name: SiriBridgeSettings
+      match: '^https://siribridge\.invalid/(?:settings)?$'
+      type: request
+      require-body: true
+      max-size: 16384
+      timeout: 45
+      argument: '{"provider":${args.provider|json},"chat":${args.chat|json},"web":${args.web|json},"showSource":${args.showSource|json},"memory":${args.memory|json},"compose":${args.compose|json},"vision":${args.vision|json},"pdf":${args.pdf|json},"image":${args.image|json},"imageProvider":${args.imageProvider|json},"style":${args.style|json},"writingProvider":${args.writingProvider|json},"mediaProvider":${args.mediaProvider|json},"model":${args.model|json},"deepseekModel":${args.deepseekModel|json},"claudeModel":${args.claudeModel|json},"geminiModel":${args.geminiModel|json},"imageModel":${args.imageModel|json},"geminiImageModel":${args.geminiImageModel|json},"rates":${args.rates|json}}'
 tiles:
   - name: SiriBridgeStatus
     title: 'SiriBridge · 傲慢'
@@ -745,29 +773,33 @@ script-providers:
         const providers = ['对话 '+chatName];
         if (opts.compose === true) providers.push('写作 '+route('compose'));
         if (opts.vision === true || opts.pdf === true) providers.push('附件 '+route('vision'));
-        if (opts.image === true) providers.push('绘图 OpenAI');
+        if (opts.image === true) providers.push('绘图 '+route('image'));
         return providers.join('，')+'。已开启：' + list(true) + '。已关闭：' + list(false) + '。';
       }
       // Routes are fixed. Never copy an incoming header or try a second provider.
       const PROVIDERS = {
-        openai: {name:'OpenAI', key:'key', model:'model'},
-        deepseek: {name:'DeepSeek', key:'deepseekKey', model:'deepseekModel'},
-        claude: {name:'Claude', key:'claudeKey', model:'claudeModel'},
-        gemini: {name:'Gemini', key:'geminiKey', model:'geminiModel'}
+        openai: {name:'OpenAI', model:'model', image:'imageModel'},
+        deepseek: {name:'DeepSeek', model:'deepseekModel'},
+        claude: {name:'Claude', model:'claudeModel'},
+        gemini: {name:'Gemini', model:'geminiModel', image:'geminiImageModel'}
       };
       const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
         !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
       function selectRoute(opts, feature) {
         const override = feature === 'compose' ? opts.writingProvider :
           ['vision','pdf'].includes(feature) ? opts.mediaProvider : 'inherit';
-        const id = feature === 'image' ? 'openai' : override === 'inherit' ? opts.provider : override;
+        const id = feature === 'image' ? opts.imageProvider : override === 'inherit' ? opts.provider : override;
         if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(PROVIDERS,id)) return null;
         const p=PROVIDERS[id];
-        return {id,name:p.name,key:String(opts[p.key] || '').trim().replace(/^Bearer\s+/i,''),
-          model:String(opts[feature === 'image' ? 'imageModel' : p.model] || '').trim()};
+        if (feature==='image' && !p.image) return null;
+        const field=feature==='image' ? p.image : p.model;
+        const base=String(opts[field] || '').trim();
+        const saved=read('choice.'+id)?.[field];
+        const model=saved?.base===base && validID(saved.id) ? saved.id : base;
+        return {id,name:p.name,key:read('credential.'+id) || '',model};
       }
       function routeProblem({id,name,key,model},feature) {
-        if (!key) return '请在 SiriBridge 参数中填写 '+name+' API Key。';
+        if (!key) return '请在本机设置页 siribridge.invalid 填写 '+name+' API Key。';
         if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
         if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
             (id === 'openai' && !/^sk-/.test(key)) ||
@@ -804,6 +836,10 @@ script-providers:
         }
         if (id==='gemini') {
           headers['x-goog-api-key']=key;
+          if (drawing) return packet('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+            contents:[{role:'user',parts:[{text:drawing}]}],
+            generationConfig:{responseModalities:['IMAGE'],candidateCount:1}
+          });
           const contents=prior.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
           contents.push({role:'user',parts:[...media.map(p=>({inlineData:binary(p)})),{text:prompt}]});
           return packet('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
@@ -855,6 +891,16 @@ script-providers:
           result.text=assistantText(data);
         }
         return result;
+      }
+
+      function imageBytes(id,data) {
+        if (id==='openai') return data?.data?.[0]?.b64_json;
+        const c=data?.candidates?.[0];
+        if (id!=='gemini' || c?.finishReason!=='STOP') return;
+        for (const part of c.content?.parts || []) {
+          const item=part.inlineData || part.inline_data;
+          if (!part.thought && /^image\/(jpeg|png|webp)$/.test(item?.mimeType || item?.mime_type)) return item.data;
+        }
       }
       // Only direct Siri text reaches these commands. Do not change the recipient of attachments.
       function speechKey(s) {
@@ -912,12 +958,12 @@ script-providers:
         const m=/^(?:请)?确认(?:绘图|画图|生图)(\d*)$/.exec(normalized);
         return m ? m[1] : null;
       }
-      function queueDrawing(prompt,model) {
+      function queueDrawing(prompt,route) {
         if (!save('pending',null)) return '暂时无法保存绘图确认，未调用模型。';
         if (prompt.length>1500) return '请将绘图描述缩短至 1500 字以内。';
         const code=String(Math.floor(Math.random()*9000)+1000);
-        if (!save('pending',{prompt,model,code,at:Date.now()})) return '无法保存绘图确认，未调用模型。';
-        return 'OpenAI 绘图将单独计费。主题「'+prompt.slice(0,90)+(prompt.length>90?'…':'')+
+        if (!save('pending',{prompt,model:route.model,provider:route.id,code,at:Date.now()})) return '无法保存绘图确认，未调用模型。';
+        return route.name+' 绘图将单独计费。模型 '+route.model+'。主题「'+prompt.slice(0,90)+(prompt.length>90?'…':'')+
           '」。请在 60 秒内说「让千问确认绘图 '+code+'」，或说「让千问取消绘图」。';
       }
       function webQuery(q) {
@@ -1048,7 +1094,7 @@ script-providers:
         if (command === 'check') {
           const code = String(Math.floor(Math.random() * 9000) + 1000);
           console.log('SiriBridge 本机测试 ' + code);
-          return answer('SiriBridge 已在本机生效，未调用模型。版本 0.1.0-beta.3。对话服务商为 ' + selected.name + '。' + (selected.key ? '已填写密钥，尚未验证。' : '尚未填写密钥。') + '本次校验码 ' + code + '。');
+          return answer('SiriBridge 已在本机生效，未调用模型。版本 0.1.0-beta.4。对话服务商为 ' + selected.name + '。' + (selected.key ? '已填写密钥，尚未验证。' : '尚未填写密钥。') + '本次校验码 ' + code + '。');
         }
         function localIssue(reason) {
           save('status',{feature:'未调用模型',result:reason,at:Date.now()});
@@ -1063,7 +1109,7 @@ script-providers:
         if ((isCamera || photo) && opts.vision !== true) return pass('识图已关闭');
         if (document && opts.pdf !== true) return pass('文档已关闭');
         if (direct && drawingQuestion(question)) return answer(
-          '未发起绘图。OpenAI 绘图按模型和图片规格单独计费，实际价格请查看服务商账单。');
+          '未发起绘图。绘图按模型和图片规格单独计费，实际价格请查看服务商账单。');
         const confirmation=direct ? confirmCode(question) : null;
         const query=direct ? webQuery(question) : null;
         const search=query!==null;
@@ -1077,7 +1123,7 @@ script-providers:
           if (opts.image!==true || !pending) return answer('没有有效的待确认绘图，未调用接口。');
           if (pending.code!==confirmation) return answer('确认码不匹配，未发起绘图。');
           if (!save('pending',null)) return answer('无法清除待确认记录，未发起绘图。');
-          if (pending.model!==opts.imageModel) return answer('绘图模型已变化，请重新描述图片。');
+          if (pending.provider!==opts.imageProvider || pending.model!==selectRoute(opts,'image')?.model) return answer('绘图模型已变化，请重新描述图片。');
           drawing=pending.prompt;
         }
         if (drawing && opts.image !== true) return pass('绘图已关闭');
@@ -1088,7 +1134,7 @@ script-providers:
         const issue = routeProblem(route,feature);
         if (issue) return localIssue(issue);
         const model = route.model;
-        if (drawing && confirmation===null) return answer(queueDrawing(drawing,model));
+        if (drawing && confirmation===null) return answer(queueDrawing(drawing,route));
         const channel = route.id + '/' + (isWriting ? 'compose' : isCamera ? 'camera' : 'siri');
         const keep = opts.memory === true && !drawing && !probe && !search;
         const prior = keep ? recall(session,channel,model) : [];
@@ -1130,7 +1176,7 @@ script-providers:
             if (details.partial || data.status === 'incomplete') return fail('回答未完成，请缩短要求。');
             const source=route.name+' · '+(actual || '配置 '+model);
             if (drawing) {
-              const picture = storePicture(data?.data?.[0]?.b64_json);
+              const picture = storePicture(imageBytes(route.id,data));
               if (!picture) return fail('生成结果过大、格式不支持或本地缓存失败，请检查用量。');
               const output = pictureBody(common,picture,drawing,'已生成图片。'+source);
               record('已收到图片',picture.id);
@@ -1353,6 +1399,132 @@ script-providers:
     payload: |
       (function () {
       "use strict";
+      // Routes are fixed. Never copy an incoming header or try a second provider.
+      const PROVIDERS = {
+        openai: {name:'OpenAI', model:'model', image:'imageModel'},
+        deepseek: {name:'DeepSeek', model:'deepseekModel'},
+        claude: {name:'Claude', model:'claudeModel'},
+        gemini: {name:'Gemini', model:'geminiModel', image:'geminiImageModel'}
+      };
+      const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
+        !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
+      function selectRoute(opts, feature) {
+        const override = feature === 'compose' ? opts.writingProvider :
+          ['vision','pdf'].includes(feature) ? opts.mediaProvider : 'inherit';
+        const id = feature === 'image' ? opts.imageProvider : override === 'inherit' ? opts.provider : override;
+        if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(PROVIDERS,id)) return null;
+        const p=PROVIDERS[id];
+        if (feature==='image' && !p.image) return null;
+        const field=feature==='image' ? p.image : p.model;
+        const base=String(opts[field] || '').trim();
+        const saved=read('choice.'+id)?.[field];
+        const model=saved?.base===base && validID(saved.id) ? saved.id : base;
+        return {id,name:p.name,key:read('credential.'+id) || '',model};
+      }
+      function routeProblem({id,name,key,model},feature) {
+        if (!key) return '请在本机设置页 siribridge.invalid 填写 '+name+' API Key。';
+        if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
+        if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
+            (id === 'openai' && !/^sk-/.test(key)) ||
+            (id !== 'openai' && /^sk-proj-/.test(key)) ||
+            (id !== 'claude' && /^sk-ant-/.test(key)) ||
+            (id !== 'gemini' && /^(?:AIza|AQ\.)/.test(key)) ||
+            (id === 'gemini' && /^sk-/.test(key))) return '请检查 '+name+' 的密钥格式。';
+        if (!validID(model) || (id==='gemini' && !/^[a-z0-9_.-]+$/i.test(model))) return '请检查模型名称。';
+        if (id==='deepseek' && feature==='pdf') return 'DeepSeek 路径不发送 PDF。请更换文档服务商。';
+        if (id==='deepseek' && feature==='vision' && /^deepseek-v4-pro/.test(model)) return '该 DeepSeek 模型未启用图片支持。';
+      }
+      function binary(part) {
+        const raw=part.file_data || part.image_url;
+        const i=raw.indexOf(',');
+        return {mimeType:raw.slice(5,raw.indexOf(';')),data:raw.slice(i+1)};
+      }
+      function makeRequest(route,{probe,drawing,search,message,prior,media,instructions,limit}) {
+        const {id,model,key}=route;
+        const headers={'Content-Type':'application/json'};
+        const packet=(url,data)=>({url,headers,body:JSON.stringify(data),timeout:105,'auto-redirect':false});
+        const prompt=probe ? 'Reply only with OK.' : message;
+        if (probe) { instructions=''; limit=256; }
+        if (id==='claude') {
+          headers['x-api-key']=key;
+          headers['anthropic-version']='2026-10-21';
+          const parts=media.map(p=>{
+            const {mimeType,data}=binary(p);
+            return {type:p.file_data?'document':'image',source:{type:'base64',media_type:mimeType,data}};
+          });
+          return packet('https://api.anthropic.com/v1/messages',{
+            model,max_tokens:limit,...(instructions && {system:instructions}),
+            messages:[...prior,{role:'user',content:[...parts,{type:'text',text:prompt}]}]
+          });
+        }
+        if (id==='gemini') {
+          headers['x-goog-api-key']=key;
+          if (drawing) return packet('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+            contents:[{role:'user',parts:[{text:drawing}]}],
+            generationConfig:{responseModalities:['IMAGE'],candidateCount:1}
+          });
+          const contents=prior.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
+          contents.push({role:'user',parts:[...media.map(p=>({inlineData:binary(p)})),{text:prompt}]});
+          return packet('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+            contents,...(instructions && {systemInstruction:{parts:[{text:instructions}]}}),
+            generationConfig:{maxOutputTokens:limit}
+          });
+        }
+        headers.Authorization='Bearer '+key;
+        if (id==='deepseek') {
+          const content=media.length ? [{type:'text',text:prompt},...media.map(p=>({
+            type:'image_url',image_url:{url:p.image_url}
+          }))] : prompt;
+          return packet('https://api.deepseek.com/chat/completions',{
+            model,stream:false,max_tokens:limit,thinking:{type:'disabled'},
+            messages:[...(instructions?[{role:'system',content:instructions}]:[]),...prior,{role:'user',content}]
+          });
+        }
+        if (id!=='openai') throw Error('Invalid provider');
+        if (drawing) return packet('https://api.openai.com/v1/images/generations',
+          {model,prompt:drawing,n:1,size:'1024x1024'});
+        return packet('https://api.openai.com/v1/responses',{
+          model,store:false,stream:false,max_output_tokens:limit,...(instructions && {instructions}),
+          ...(search && {tools:[{type:'web_search'}],tool_choice:'required',max_tool_calls:1}),
+          input:probe ? prompt : [...prior,{role:'user',content:[{type:'input_text',text:prompt},...media]}],
+          ...(model==='gpt-6.3-astra' && {reasoning:{effort:'low'}})
+        });
+      }
+      function responseDetails(id,data) {
+        const result={model:data?.model, text:'',complete:false, partial:false};
+        if (!data || data.error) return result;
+        if (id==='gemini') {
+          const c=data.candidates?.[0];
+          result.model=data.modelVersion;
+          result.complete=c?.finishReason==='STOP';
+          result.partial=c?.finishReason==='MAX_TOKENS';
+          result.text=c?.content?.parts?.filter(p=>!p.thought && typeof p.text==='string').map(p=>p.text).join('') || '';
+        } else if (id==='claude') {
+          result.complete=['end_turn','stop_sequence'].includes(data.stop_reason);
+          result.partial=data.stop_reason==='max_tokens';
+          result.text=data.content?.filter(p=>p.type==='text').map(p=>p.text).join('\n') || '';
+        } else if (id==='deepseek') {
+          const choice=data.choices?.[0];
+          result.complete=choice?.finish_reason==='stop';
+          result.partial=choice?.finish_reason==='length';
+          result.text=choice?.message?.content;
+        } else {
+          result.complete=data.status==='completed';
+          result.partial=data.status==='incomplete';
+          result.text=assistantText(data);
+        }
+        return result;
+      }
+
+      function imageBytes(id,data) {
+        if (id==='openai') return data?.data?.[0]?.b64_json;
+        const c=data?.candidates?.[0];
+        if (id!=='gemini' || c?.finishReason!=='STOP') return;
+        for (const part of c.content?.parts || []) {
+          const item=part.inlineData || part.inline_data;
+          if (!part.thought && /^image\/(jpeg|png|webp)$/.test(item?.mimeType || item?.mime_type)) return item.data;
+        }
+      }
       // Stash retains strings on disk. Never store authentication data or uploaded files.
       const TTL = 600000;
       const SLOT = 'SiriBridge.v1.';
@@ -1479,4 +1651,340 @@ script-providers:
       pictureInfo();
       pictureInfo("sample");
       $done({title: 'SiriBridge · 傲慢', content: statusText() + '\n' + usageText(), icon: 'waveform'});
+      })();
+  SiriBridgeSettings:
+    payload: |
+      (function () {
+      "use strict";
+      // Stash retains strings on disk. Never store authentication data or uploaded files.
+      const TTL = 600000;
+      const SLOT = 'SiriBridge.v1.';
+      function save(slot, data) {
+        try { return $persistentStore.write(data === null ? '' : JSON.stringify(data), SLOT + slot) === true; }
+        catch { return false; }
+      }
+      function read(slot) {
+        try {
+          const raw = $persistentStore.read(SLOT + slot);
+          return raw ? JSON.parse(raw) : null;
+        } catch { return null; }
+      }
+      function recent(record) {
+        const age = Date.now() - record?.at;
+        return age >= 0 && age < TTL;
+      }
+      function sessions() {
+        const all = read('history');
+        if (!Array.isArray(all)) return [];
+        const alive = all.filter(recent);
+        if (alive.length !== all.length) save('history', alive);
+        return alive;
+      }
+      function statusText() {
+        const last = read('status');
+        if (!recent(last)) {
+          if (last) save('status',null);
+          return '近十分钟没有调用记录';
+        }
+        const details = [last.provider,last.feature].filter(Boolean);
+        if (last.model) details.push((last.verified ? '' : '配置 ')+last.model);
+        details.push(last.result);
+        if (last.verified && last.requested !== last.model) details.push('请求 ' + last.requested);
+        if (last.ms >= 0) details.push((last.ms/1000).toFixed(1)+' 秒');
+        if (last.tokens > 0) details.push(last.tokens+' tokens');
+        if (last.picture) details.push(pictureState('picture',last.picture));
+        return details.join(' · ');
+      }
+      // Isolate the read-only display sample from the last paid generation.
+      function clearPicture(slot='picture') {
+        if (slot === 'sample') return save(slot,null);
+        return [save('picture', null), save('data', null)].every(Boolean);
+      }
+      function pictureInfo(slot='picture') {
+        const item = read(slot);
+        if (recent(item)) return item;
+        if (item) clearPicture(slot);
+        return null;
+      }
+      function pictureState(slot, id) {
+        const item = pictureInfo(slot);
+        if (!item || (id && id !== item.id)) return '没有可用缓存';
+        if (item.failed) return '本地取图失败';
+        return item.served ? '已向客户端返回图片数据' : '尚未收到取图请求';
+      }
+      function imageStatus() {
+        return '测试图：' + pictureState('sample') + '。最近绘图：' + pictureState('picture') + '。';
+      }
+      function pendingDrawing() {
+        const p=read('pending');
+        if (!p) return;
+        const age=Date.now()-p.at;
+        if (age>=0 && age<60000 && typeof p.prompt==='string' && p.prompt.length>0 &&
+            /^\d{4}$/.test(p.code) && validID(p.model)) return p;
+        save('pending',null);
+      }
+      // Routes are fixed. Never copy an incoming header or try a second provider.
+      const PROVIDERS = {
+        openai: {name:'OpenAI', model:'model', image:'imageModel'},
+        deepseek: {name:'DeepSeek', model:'deepseekModel'},
+        claude: {name:'Claude', model:'claudeModel'},
+        gemini: {name:'Gemini', model:'geminiModel', image:'geminiImageModel'}
+      };
+      const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
+        !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
+      function selectRoute(opts, feature) {
+        const override = feature === 'compose' ? opts.writingProvider :
+          ['vision','pdf'].includes(feature) ? opts.mediaProvider : 'inherit';
+        const id = feature === 'image' ? opts.imageProvider : override === 'inherit' ? opts.provider : override;
+        if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(PROVIDERS,id)) return null;
+        const p=PROVIDERS[id];
+        if (feature==='image' && !p.image) return null;
+        const field=feature==='image' ? p.image : p.model;
+        const base=String(opts[field] || '').trim();
+        const saved=read('choice.'+id)?.[field];
+        const model=saved?.base===base && validID(saved.id) ? saved.id : base;
+        return {id,name:p.name,key:read('credential.'+id) || '',model};
+      }
+      function routeProblem({id,name,key,model},feature) {
+        if (!key) return '请在本机设置页 siribridge.invalid 填写 '+name+' API Key。';
+        if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
+        if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
+            (id === 'openai' && !/^sk-/.test(key)) ||
+            (id !== 'openai' && /^sk-proj-/.test(key)) ||
+            (id !== 'claude' && /^sk-ant-/.test(key)) ||
+            (id !== 'gemini' && /^(?:AIza|AQ\.)/.test(key)) ||
+            (id === 'gemini' && /^sk-/.test(key))) return '请检查 '+name+' 的密钥格式。';
+        if (!validID(model) || (id==='gemini' && !/^[a-z0-9_.-]+$/i.test(model))) return '请检查模型名称。';
+        if (id==='deepseek' && feature==='pdf') return 'DeepSeek 路径不发送 PDF。请更换文档服务商。';
+        if (id==='deepseek' && feature==='vision' && /^deepseek-v4-pro/.test(model)) return '该 DeepSeek 模型未启用图片支持。';
+      }
+      function binary(part) {
+        const raw=part.file_data || part.image_url;
+        const i=raw.indexOf(',');
+        return {mimeType:raw.slice(5,raw.indexOf(';')),data:raw.slice(i+1)};
+      }
+      function makeRequest(route,{probe,drawing,search,message,prior,media,instructions,limit}) {
+        const {id,model,key}=route;
+        const headers={'Content-Type':'application/json'};
+        const packet=(url,data)=>({url,headers,body:JSON.stringify(data),timeout:105,'auto-redirect':false});
+        const prompt=probe ? 'Reply only with OK.' : message;
+        if (probe) { instructions=''; limit=256; }
+        if (id==='claude') {
+          headers['x-api-key']=key;
+          headers['anthropic-version']='2026-10-21';
+          const parts=media.map(p=>{
+            const {mimeType,data}=binary(p);
+            return {type:p.file_data?'document':'image',source:{type:'base64',media_type:mimeType,data}};
+          });
+          return packet('https://api.anthropic.com/v1/messages',{
+            model,max_tokens:limit,...(instructions && {system:instructions}),
+            messages:[...prior,{role:'user',content:[...parts,{type:'text',text:prompt}]}]
+          });
+        }
+        if (id==='gemini') {
+          headers['x-goog-api-key']=key;
+          if (drawing) return packet('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+            contents:[{role:'user',parts:[{text:drawing}]}],
+            generationConfig:{responseModalities:['IMAGE'],candidateCount:1}
+          });
+          const contents=prior.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
+          contents.push({role:'user',parts:[...media.map(p=>({inlineData:binary(p)})),{text:prompt}]});
+          return packet('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+            contents,...(instructions && {systemInstruction:{parts:[{text:instructions}]}}),
+            generationConfig:{maxOutputTokens:limit}
+          });
+        }
+        headers.Authorization='Bearer '+key;
+        if (id==='deepseek') {
+          const content=media.length ? [{type:'text',text:prompt},...media.map(p=>({
+            type:'image_url',image_url:{url:p.image_url}
+          }))] : prompt;
+          return packet('https://api.deepseek.com/chat/completions',{
+            model,stream:false,max_tokens:limit,thinking:{type:'disabled'},
+            messages:[...(instructions?[{role:'system',content:instructions}]:[]),...prior,{role:'user',content}]
+          });
+        }
+        if (id!=='openai') throw Error('Invalid provider');
+        if (drawing) return packet('https://api.openai.com/v1/images/generations',
+          {model,prompt:drawing,n:1,size:'1024x1024'});
+        return packet('https://api.openai.com/v1/responses',{
+          model,store:false,stream:false,max_output_tokens:limit,...(instructions && {instructions}),
+          ...(search && {tools:[{type:'web_search'}],tool_choice:'required',max_tool_calls:1}),
+          input:probe ? prompt : [...prior,{role:'user',content:[{type:'input_text',text:prompt},...media]}],
+          ...(model==='gpt-6.3-astra' && {reasoning:{effort:'low'}})
+        });
+      }
+      function responseDetails(id,data) {
+        const result={model:data?.model, text:'',complete:false, partial:false};
+        if (!data || data.error) return result;
+        if (id==='gemini') {
+          const c=data.candidates?.[0];
+          result.model=data.modelVersion;
+          result.complete=c?.finishReason==='STOP';
+          result.partial=c?.finishReason==='MAX_TOKENS';
+          result.text=c?.content?.parts?.filter(p=>!p.thought && typeof p.text==='string').map(p=>p.text).join('') || '';
+        } else if (id==='claude') {
+          result.complete=['end_turn','stop_sequence'].includes(data.stop_reason);
+          result.partial=data.stop_reason==='max_tokens';
+          result.text=data.content?.filter(p=>p.type==='text').map(p=>p.text).join('\n') || '';
+        } else if (id==='deepseek') {
+          const choice=data.choices?.[0];
+          result.complete=choice?.finish_reason==='stop';
+          result.partial=choice?.finish_reason==='length';
+          result.text=choice?.message?.content;
+        } else {
+          result.complete=data.status==='completed';
+          result.partial=data.status==='incomplete';
+          result.text=assistantText(data);
+        }
+        return result;
+      }
+
+      function imageBytes(id,data) {
+        if (id==='openai') return data?.data?.[0]?.b64_json;
+        const c=data?.candidates?.[0];
+        if (id!=='gemini' || c?.finishReason!=='STOP') return;
+        for (const part of c.content?.parts || []) {
+          const item=part.inlineData || part.inline_data;
+          if (!part.thought && /^image\/(jpeg|png|webp)$/.test(item?.mimeType || item?.mime_type)) return item.data;
+        }
+      }
+      // Only authenticated requests to the selected provider. No arbitrary endpoints or redirects.
+      const PICKS={"model": [{"value": "gpt-6.3-astra", "label": "GPT-6.3 Astra"}, {"value": "gpt-6.2-sol", "label": "GPT-6.2 Sol"}, {"value": "gpt-6.1-terra", "label": "GPT-6.1 Terra"}], "deepseekModel": [{"value": "deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek-v4-pro", "label": "DeepSeek V4 Pro"}], "claudeModel": [{"value": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5"}, {"value": "claude-opus-5-5", "label": "Claude Opus 5.5"}], "geminiModel": [{"value": "gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}], "imageModel": [{"value": "gpt-image-2.5-flare", "label": "GPT Image 2.5 Flare"}, {"value": "gpt-image-2.5-sunburst", "label": "GPT Image 2.5 Sunburst"}], "geminiImageModel": [{"value": "gemini-3.1-flash-image", "label": "Nano Banana 2"}, {"value": "gemini-3-pro-image", "label": "Nano Banana Pro"}, {"value": "gemini-3.1-flash-lite-image", "label": "Nano Banana 2 Lite"}, {"value": "gemini-2.5-flash-image", "label": "Nano Banana"}]};
+      function category(id,model) {
+        if (!validID(model)) return;
+        if (id==='gemini') {
+          if (!/^gemini-[a-z0-9._-]+$/.test(model)) return;
+          if (/-(?:image(?:-|$)|nano-banana)/.test(model)) return 'image';
+          if (!/audio|tts|live|robotics|embedding|video/.test(model)) return 'chat';
+        }
+        if (id==='openai') {
+          if (/^gpt-image-/.test(model)) return 'image';
+          if (/^(gpt-\d|o[134])/.test(model) && !/audio|embed|realtime|tts|transcribe|image|search|moderation/.test(model)) return 'chat';
+        }
+        if (id==='claude' && /^claude-/.test(model)) return 'chat';
+        if (id==='deepseek' && /^deepseek-/.test(model) && !/embed/.test(model)) return 'chat';
+      }
+      function listingRequest(id,key,cursor) {
+        const headers={Accept:'application/json'};
+        let url;
+        if (id==='gemini') {
+          headers['x-goog-api-key']=key;
+          url='https://generativelanguage.googleapis.com/v1beta/models?pageSize=100'+
+              (cursor?'&pageToken='+encodeURIComponent(cursor):'');
+        } else if (id==='claude') {
+          headers['x-api-key']=key;
+          headers['anthropic-version']='2026-10-21';
+          url='https://api.anthropic.com/v1/models?limit=100'+(cursor?'&after_id='+encodeURIComponent(cursor):'');
+        } else {
+          headers.Authorization='Bearer '+key;
+          url=id==='openai'?'https://api.openai.com/v1/models':'https://api.deepseek.com/models';
+        }
+        return {url,headers,timeout:7,'auto-redirect':false};
+      }
+      function refreshModels(id,key,finish) {
+        const seen=new Set(), sets={chat:new Set(),image:new Set()};
+        const error='没有取得完整模型列表，已保留上次选择。';
+        function page(cursor) {
+          if (seen.has(cursor) || seen.size>=5) return finish(error);
+          seen.add(cursor);
+          try {
+            $httpClient.get(listingRequest(id,key,cursor),(err,res,raw)=>{
+              const status=Number(res?.status ?? res?.statusCode);
+              if (err || status!==200) return finish(status===401 || status===403 ?
+                '请检查这家服务商的密钥和读取模型列表的权限。' : error);
+              try {
+                const data=typeof raw==='string'?JSON.parse(raw):raw;
+                const list=id==='gemini'?data.models:data.data;
+                if (!Array.isArray(list)) return finish(error);
+                for (const row of list) {
+                  if (id==='gemini' && Array.isArray(row?.supportedGenerationMethods) &&
+                      !row.supportedGenerationMethods.includes('generateContent')) continue;
+                  const model=id==='gemini'?String(row?.name||'').replace(/^models\//,''):row?.id;
+                  const group=category(id,model);
+                  if (group && !model.includes(key)) sets[group].add(model);
+                }
+                const next=id==='gemini'?data.nextPageToken:id==='claude' && data.has_more?data.last_id:null;
+                if (next && typeof next==='string' && next.length<=4096) return page(next);
+                if (next || (id==='claude' && data.has_more) || (!sets.chat.size && !sets.image.size)) return finish(error);
+                if (read('credential.'+id)!==key) return finish('密钥已更换，请重新刷新。');
+                const catalog={at:Date.now(),chat:[...sets.chat].sort(),image:[...sets.image].sort()};
+                if (!save('models.'+id,catalog)) return finish('列表保存失败。');
+                finish();
+              } catch { finish(error); }
+            });
+          } catch { finish(error); }
+        }
+        page('');
+      }
+      // Only the private, in-app settings origin can update the local preferences.
+      const ORIGIN='https://siribridge.invalid';
+      const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
+        'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin',
+        'Content-Security-Policy':"default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"};
+      function respond(value,status=200,html=false) {
+        return $done({response:{status,headers:{...headers,'Content-Type':(html?'text/html':'application/json')+'; charset=utf-8'},
+          body:html?value:JSON.stringify(value)}});
+      }
+      function settings() {
+        if ($request.url===ORIGIN+'/' && $request.method==='GET') return respond("<!doctype html>\n<html lang=\"zh-CN\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<title>SiriBridge · 本机设置</title>\n<style>\n:root{color-scheme:light dark;--bg:#f2f5fb;--card:white;--ink:#172039;--muted:#56627a;--line:#dfe5ee;--accent:#2454ca;--green:#19744a;--red:#be3345}\n@media(prefers-color-scheme:dark){:root{--bg:#0d1220;--card:#191f30;--ink:#f6faff;--muted:#adbad2;--line:#313b52;--accent:#96baff;--green:#65ddb0;--red:#ff9f9d}}\n[hidden]{display:none!important}*{box-sizing:border-box}body{font:15px/1.55 -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;margin:0;background:var(--bg);color:var(--ink)}\nmain{padding:26px 16px 52px;margin:auto;max-width:535px}\nheader,.flex{display:flex;justify-content:space-between;align-items:center;gap:8px}\nheader{margin:0 3px 20px}h1{font-size:25px;margin:0;letter-spacing:-.9px}small,p{font-size:13px;color:var(--muted);margin:6px 0}header small{color:var(--accent);font-weight:600}\nsection{border-radius:19px;background:var(--card);border:1px solid var(--line);padding:17px;margin:13px 0}\nbutton,input,select{border:0;font:inherit;color:inherit;border-radius:11px;min-height:44px}\nbutton,select{cursor:pointer}input,select{font-size:16px;background:var(--bg);border:1px solid var(--line);padding:11px;width:100%;margin:6px 0}\nbutton{color:var(--accent);font-size:14px;background:transparent;font-weight:600;padding:0 3px}\nlabel{font-weight:550;display:block;margin-top:10px}button:disabled{opacity:.45}#delete{color:var(--red)}\n.action{background:#305bdb;color:#fff;width:100%;margin-top:9px;font-size:15px}\n#badge{font-size:13px;color:var(--green)}#notes{padding:0 4px}\n#message:not(:empty){background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--line);position:sticky;top:4px;color:var(--accent);z-index:2}#message.error:not(:empty){color:var(--red)}\nh2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--line);font-size:12px;border-radius:30px;padding:5px 11px;color:var(--muted)}\n</style>\n<main>\n<header><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div><span id=\"tag\">Stash</span></header>\n<p id=\"message\" role=\"status\">正在读取本机设置…</p>\n<div id=\"panel\" hidden>\n<label for=\"service\">管理服务商</label><select id=\"service\"></select>\n<p id=\"routing\"></p>\n<section>\n<div class=\"flex\"><h2 id=\"name\">API 密钥</h2><span id=\"badge\"></span></div>\n<div id=\"entry\">\n<input id=\"key\" type=\"password\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"2048\" aria-label=\"API 密钥\" placeholder=\"粘贴完整 API Key\">\n<p>保存在本机脚本存储，未使用系统钥匙串。保存后不回显。</p>\n<button id=\"saveKey\" class=\"action\">保存到本机</button>\n</div>\n<div class=\"flex\" id=\"manage\"><button id=\"replace\">更换密钥</button><button id=\"delete\">移除密钥</button></div>\n</section>\n<section id=\"models\">\n<div class=\"flex\"><h2>模型选择</h2><button id=\"refresh\">↻ 刷新模型</button></div>\n<p id=\"time\"></p>\n<div id=\"controls\"></div>\n<p>保存后下次请求生效。刷新只更新列表，能否调用以实际响应为准。</p>\n<button id=\"choose\" class=\"action\">保存模型选择</button>\n</section>\n<div id=\"notes\"><b>试一句「让千问测试插件」</b>\n<p>查看校验码不调用模型。再说「让千问测试模型」可验证权限，可能产生费用。</p>\n<p>此处管理各家密钥与模型。要换默认服务商或开启绘图，请回到 Stash 的覆写参数。简明版请重新使用安装向导。</p></div>\n</div>\n</main>\n<script>\n'use strict';\nconst el=id=>document.getElementById(id);\nlet current,busy=false;\nfunction notify(text,bad=false) {\n  el('message').textContent=text;\n  el('message').classList.toggle('error',bad);\n}\nfunction render(state) {\n  current=state;\n  const name=id=>state.providers.find(p=>p.id===id)?.name || '';\n  el('service').replaceChildren(...state.providers.map(p=>new Option(p.name,p.id)));\n  el('service').value=state.id;\n  el('routing').textContent='默认对话 · '+name(state.chat)+'　绘图 · '+(name(state.image)||'未开启');\n  el('name').textContent=name(state.id)+' 密钥';\n  el('badge').style.color=state.hasKey?'var(--green)':'var(--muted)';\n  el('badge').textContent=state.hasKey?'已保存':'未设置';\n  el('entry').hidden=state.hasKey;\n  el('key').value='';\n  el('manage').hidden=!state.hasKey;\n  el('replace').textContent='更换密钥';\n  el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):\n    '内置推荐已就绪。保存密钥后可获取账户可见的型号。';\n  el('controls').replaceChildren();\n  for (const c of state.controls) {\n    const label=document.createElement('label'), select=document.createElement('select');\n    label.textContent=c.group==='chat'?'对话模型':'绘图模型';\n    select.name=c.field;\n    select.style.fontWeight='400';\n    select.add(new Option('跟随 Stash · '+(c.defaults.find(o=>o.value===c.base)?.label || c.base),''));\n    const tags=new Map(c.defaults.map(o=>[o.value,o.label]));\n    const extra=c.defaults.map(o=>o.value).filter(v=>!c.models.includes(v));\n    if (c.selected && !tags.has(c.selected) && !c.models.includes(c.selected)) extra.unshift(c.selected);\n    for (const [title,items] of [['接口返回',c.models],['内置与已选',extra]]) {\n      if (!items.length) continue;\n      const group=document.createElement('optgroup');\n      group.label=title;\n      for (const id of items) group.append(new Option(tags.has(id)?tags.get(id)+' · '+id:id,id));\n      select.append(group);\n    }\n    select.value=c.selected;\n    label.append(select);\n    el('controls').append(label);\n  }\n  el('panel').hidden=false;\n}\nasync function call(action,data={}) {\n  if (busy) return;\n  if (!['saveKey','load'].includes(action) && el('key').value) return notify('请先保存密钥。',true);\n  busy=true;\n  const id=el('service').value;\n  document.querySelectorAll('button,select,input').forEach(x=>x.disabled=true);\n  notify(action==='refresh'?'正在从官方 API 读取模型…':'处理中…');\n  try {\n    const res=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',\n      headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data})});\n    if (!res.ok) throw Error();\n    const state=await res.json();\n    if (state.error) { notify(state.error,true); return; }\n    render(state);\n    notify(({load:'',saveKey:'密钥已保存。可点「刷新模型」核对列表。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'列表已更新。请选择型号后保存。'})[action]);\n  } catch {\n    el('service').value=current?.id || '';\n    notify('无法读取本机设置。检查 Stash 连接和覆写版本后重新打开此页。',true);\n  } finally {\n    busy=false;\n    document.querySelectorAll('button,select,input').forEach(x=>x.disabled=false);\n    el('refresh').disabled=!current?.hasKey;\n  }\n}\nel('service').onchange=()=>{el('key').value='';call('load')};\nel('replace').onclick=()=>{\n  el('key').value='';\n  el('entry').hidden=!el('entry').hidden;\n  el('replace').textContent=el('entry').hidden?'更换密钥':'取消更换';\n};\nel('delete').onclick=()=>{if(confirm('移除此服务商的密钥和模型选择，并清除会话记忆和待确认绘图？'))call('remove')};\nel('saveKey').onclick=()=>{\n  const key=el('key').value.trim();\n  if (!key) return notify('请先粘贴 API 密钥。',true);\n  if (current.hasKey && !confirm('更换密钥会重置本服务商的模型选择，并清除会话记忆和待确认绘图。继续吗？')) return;\n  el('key').value='';\n  call('saveKey',{key});\n};\nel('choose').onclick=()=>call('choose',{values:Object.fromEntries([...document.querySelectorAll('#controls select')].map(x=>[x.name,x.value]))});\nel('refresh').onclick=()=>call('refresh');\nwindow.addEventListener('pagehide',()=>{el('key').value=''});\ncall('load');\n</script></html>",200,true);
+        const h={};
+        for (const [k,v] of Object.entries($request.headers||{})) h[k.toLowerCase()]=v;
+        if ($request.url!==ORIGIN+'/settings' || $request.method!=='POST' || h.origin!==ORIGIN ||
+            h['x-siribridge']!=='local' || !/^application\/json(?:;|$)/i.test(h['content-type'])) return respond({},403);
+        const opts=typeof $argument==='string'?JSON.parse($argument):$argument;
+        const req=typeof $request.body==='string'?JSON.parse($request.body):$request.body;
+        const available=Object.keys(PROVIDERS).filter(i=>!opts.guided || i===opts.provider);
+        const id=req.id || opts.provider;
+        if (!available.includes(id)) return respond({},400);
+        const p=PROVIDERS[id], keySlot='credential.'+id;
+        const fields=[p.model,...(p.image && (!opts.guided || opts.image)?[p.image]:[])];
+        const allowed=(field,model)=>PICKS[field].some(o=>o.value===model) ||
+          read('models.'+id)?.[field===p.model?'chat':'image']?.includes(model);
+        function state(error) {
+          const selected=read('choice.'+id) || {};
+          const list=read('models.'+id);
+          const controls=fields.map(field=>{
+            const group=field===p.model?'chat':'image';
+            const value=selected[field];
+            return {field,group,base:opts[field],defaults:PICKS[field],models:list?.[group] || [],
+              selected:value?.base===opts[field] && validID(value.id)?value.id:''};
+          });
+          return respond({id,providers:available.map(i=>({id:i,name:PROVIDERS[i].name})),
+            hasKey:!!read(keySlot),controls,updated:list?.at,error,
+            image:opts.image?opts.imageProvider:null,chat:opts.provider});
+        }
+        if (req.action==='load') return state();
+        if (req.action==='refresh') {
+          const key=read(keySlot);
+          if (!key) return state('请先保存密钥。');
+          return refreshModels(id,key,state);
+        }
+        if (req.action==='saveKey' || req.action==='remove') {
+          const remove=req.action==='remove';
+          const key=remove?null:String(req.key||'').trim().replace(/^Bearer\s+/i,'');
+          if (!remove) {
+            const problem=routeProblem({id,name:p.name,model:opts[p.model],key},'chat');
+            if (problem || key.length>2048) return state(problem || '密钥过长。');
+          }
+          // A new account must not inherit the previous conversation or pending order.
+          if (![save('history',null),save('pending',null),save('choice.'+id,null),
+              save('models.'+id,null)].every(Boolean) || !save(keySlot,key)) return state('本机写入失败，请重新检查。');
+          return state();
+        }
+        if (req.action==='choose') {
+          const choices=read('choice.'+id) || {};
+          for (const field of fields) {
+            const model=req.values?.[field];
+            if (model==='') {delete choices[field];continue;}
+            const prior=read('choice.'+id)?.[field];
+            if (!validID(model) || (!allowed(field,model) && !(prior?.id===model && prior.base===opts[field])))
+              return state('请选择列表中的模型。');
+            choices[field]={base:opts[field],id:model};
+          }
+          return state(save('choice.'+id,choices)?undefined:'设置保存失败。');
+        }
+        return respond({},400);
+      }
+      try { settings(); } catch { respond({error:'请检查当前覆写配置。'},400); }
       })();

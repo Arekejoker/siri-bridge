@@ -20,7 +20,7 @@ def check_site(directory=DEST):
     body = base.split(marker, 1)[1]
     files = set()
     for name, info in catalog['providers'].items():
-        key, model, url = PROVIDERS[name]
+        image, model, url = PROVIDERS[name]
         assert info['keys'] == url
         assert info['model'] == template['arguments'][model]['default']
         allowed = {'memory', 'compose', 'vision'}
@@ -28,6 +28,8 @@ def check_site(directory=DEST):
             allowed.add('pdf')
         if name == 'openai':
             allowed.update(['web','image'])
+        if name=='gemini':
+            allowed.add('image')
         assert set(info['features']) == allowed
         for mask in range(1 << len(allowed)):
             filename = f'{name}-{mask}.stoverride'
@@ -41,14 +43,18 @@ def check_site(directory=DEST):
             assert obj['version'] == catalog['version']
             assert obj['http']['mitm'] == template['http']['mitm']
             assert obj['tiles'] == template['tiles']
-            assert list(obj['arguments']) == [key]
-            spec = obj['arguments'][key]
-            assert spec['type'] == 'input' and spec['required'] is True and 'default' not in spec
+            selected = {f for i,f in enumerate(info['features']) if mask & (1 << i)}
+            visible = [model] + ([image] if 'image' in selected else [])
+            assert list(obj['arguments']) == visible
+            assert all(spec['type']=='select' and spec['options'] for spec in obj['arguments'].values())
             arg = obj['http']['script'][0]['argument']
-            assert re.findall(r'\$\{args\.(\w+)\|json\}', arg) == [key]
-            mock = 'example-"quoted"'
-            opts = json.loads(re.sub(r'\$\{args\.\w+\|json\}', lambda _: json.dumps(mock), arg))
-            assert {k:v for k,v in opts.items() if k.lower().endswith('key')} == {key:mock}
+            assert obj['http']['script'][2]['argument']==arg
+            assert re.findall(r'\$\{args\.(\w+)\|json\}', arg) == visible
+            opts = json.loads(re.sub(r'\$\{args\.(\w+)\|json\}',
+                              lambda m:json.dumps(obj['arguments'][m[1]]['default']),arg))
+            assert not any(k.lower().endswith('key') for k in opts)
+            if 'image' in selected:
+                assert opts['imageProvider']==name
             assert opts['guided'] and opts['chat'] and opts['provider'] == name
             assert opts[model] == info['model']
             assert opts['writingProvider'] == opts['mediaProvider'] == 'inherit'
@@ -57,7 +63,7 @@ def check_site(directory=DEST):
     assert {p.name for p in (directory / 'packs').iterdir()} == files
     assert {p.name for p in directory.iterdir()} == {'packs','aoman.jpg','catalog.js','index.html',
                                                      'style.css','app.js','SiriBridge.stoverride'}
-    print(f'Validated {len(files)} one-key presets')
+    print(f'Validated {len(files)} keyless presets')
 
 
 if __name__ == '__main__':

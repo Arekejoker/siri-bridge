@@ -117,7 +117,7 @@ function runFull() {
   if ((isCamera || photo) && opts.vision !== true) return pass('识图已关闭');
   if (document && opts.pdf !== true) return pass('文档已关闭');
   if (direct && drawingQuestion(question)) return answer(
-    '未发起绘图。OpenAI 绘图按模型和图片规格单独计费，实际价格请查看服务商账单。');
+    '未发起绘图。绘图按模型和图片规格单独计费，实际价格请查看服务商账单。');
   const confirmation=direct ? confirmCode(question) : null;
   const query=direct ? webQuery(question) : null;
   const search=query!==null;
@@ -131,7 +131,7 @@ function runFull() {
     if (opts.image!==true || !pending) return answer('没有有效的待确认绘图，未调用接口。');
     if (pending.code!==confirmation) return answer('确认码不匹配，未发起绘图。');
     if (!save('pending',null)) return answer('无法清除待确认记录，未发起绘图。');
-    if (pending.model!==opts.imageModel) return answer('绘图模型已变化，请重新描述图片。');
+    if (pending.provider!==opts.imageProvider || pending.model!==selectRoute(opts,'image')?.model) return answer('绘图模型已变化，请重新描述图片。');
     drawing=pending.prompt;
   }
   if (drawing && opts.image !== true) return pass('绘图已关闭');
@@ -142,7 +142,7 @@ function runFull() {
   const issue = routeProblem(route,feature);
   if (issue) return localIssue(issue);
   const model = route.model;
-  if (drawing && confirmation===null) return answer(queueDrawing(drawing,model));
+  if (drawing && confirmation===null) return answer(queueDrawing(drawing,route));
   const channel = route.id + '/' + (isWriting ? 'compose' : isCamera ? 'camera' : 'siri');
   const keep = opts.memory === true && !drawing && !probe && !search;
   const prior = keep ? recall(session,channel,model) : [];
@@ -184,7 +184,7 @@ function runFull() {
       if (details.partial || data.status === 'incomplete') return fail('回答未完成，请缩短要求。');
       const source=route.name+' · '+(actual || '配置 '+model);
       if (drawing) {
-        const picture = storePicture(data?.data?.[0]?.b64_json);
+        const picture = storePicture(imageBytes(route.id,data));
         if (!picture) return fail('生成结果过大、格式不支持或本地缓存失败，请检查用量。');
         const output = pictureBody(common,picture,drawing,'已生成图片。'+source);
         record('已收到图片',picture.id);

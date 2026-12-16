@@ -1,23 +1,27 @@
 // Routes are fixed. Never copy an incoming header or try a second provider.
 const PROVIDERS = {
-  openai: {name:'OpenAI', key:'key', model:'model'},
-  deepseek: {name:'DeepSeek', key:'deepseekKey', model:'deepseekModel'},
-  claude: {name:'Claude', key:'claudeKey', model:'claudeModel'},
-  gemini: {name:'Gemini', key:'geminiKey', model:'geminiModel'}
+  openai: {name:'OpenAI', model:'model', image:'imageModel'},
+  deepseek: {name:'DeepSeek', model:'deepseekModel'},
+  claude: {name:'Claude', model:'claudeModel'},
+  gemini: {name:'Gemini', model:'geminiModel', image:'geminiImageModel'}
 };
 const validID = s => typeof s === 'string' && /^[a-z0-9_.:-]{1,100}$/i.test(s) &&
   !/^(?:sk-|key_|AIza|AQ\.)/i.test(s);
 function selectRoute(opts, feature) {
   const override = feature === 'compose' ? opts.writingProvider :
     ['vision','pdf'].includes(feature) ? opts.mediaProvider : 'inherit';
-  const id = feature === 'image' ? 'openai' : override === 'inherit' ? opts.provider : override;
+  const id = feature === 'image' ? opts.imageProvider : override === 'inherit' ? opts.provider : override;
   if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(PROVIDERS,id)) return null;
   const p=PROVIDERS[id];
-  return {id,name:p.name,key:String(opts[p.key] || '').trim().replace(/^Bearer\s+/i,''),
-    model:String(opts[feature === 'image' ? 'imageModel' : p.model] || '').trim()};
+  if (feature==='image' && !p.image) return null;
+  const field=feature==='image' ? p.image : p.model;
+  const base=String(opts[field] || '').trim();
+  const saved=read('choice.'+id)?.[field];
+  const model=saved?.base===base && validID(saved.id) ? saved.id : base;
+  return {id,name:p.name,key:read('credential.'+id) || '',model};
 }
 function routeProblem({id,name,key,model},feature) {
-  if (!key) return '请在 SiriBridge 参数中填写 '+name+' API Key。';
+  if (!key) return '请在本机设置页 siribridge.invalid 填写 '+name+' API Key。';
   if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
   if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
       (id === 'openai' && !/^sk-/.test(key)) ||
@@ -54,6 +58,10 @@ function makeRequest(route,{probe,drawing,search,message,prior,media,instruction
   }
   if (id==='gemini') {
     headers['x-goog-api-key']=key;
+    if (drawing) return packet('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+      contents:[{role:'user',parts:[{text:drawing}]}],
+      generationConfig:{responseModalities:['IMAGE'],candidateCount:1}
+    });
     const contents=prior.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
     contents.push({role:'user',parts:[...media.map(p=>({inlineData:binary(p)})),{text:prompt}]});
     return packet('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
@@ -105,4 +113,14 @@ function responseDetails(id,data) {
     result.text=assistantText(data);
   }
   return result;
+}
+
+function imageBytes(id,data) {
+  if (id==='openai') return data?.data?.[0]?.b64_json;
+  const c=data?.candidates?.[0];
+  if (id!=='gemini' || c?.finishReason!=='STOP') return;
+  for (const part of c.content?.parts || []) {
+    const item=part.inlineData || part.inline_data;
+    if (!part.thought && /^image\/(jpeg|png|webp)$/.test(item?.mimeType || item?.mime_type)) return item.data;
+  }
 }

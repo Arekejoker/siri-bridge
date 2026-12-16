@@ -1,5 +1,6 @@
 http:
   mitm:
+    - siribridge.invalid
     - prod-yabuli.qianwen.com
   script:
     - name: SiriBridgeRequest
@@ -14,6 +15,13 @@ http:
       type: request
       binary-mode: true
       timeout: 10
+    - name: SiriBridgeSettings
+      match: '^https://siribridge\.invalid/(?:settings)?$'
+      type: request
+      require-body: true
+      max-size: 16384
+      timeout: 45
+      argument: __ARGS__
 tiles:
   - name: SiriBridgeStatus
     title: 'SiriBridge · 傲慢'

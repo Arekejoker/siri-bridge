@@ -10,38 +10,39 @@ DEST = ROOT / 'out' / 'install'
 # Adding a choice here generates both its switch and the corresponding presets.
 FEATURES = ('memory', 'compose', 'vision', 'pdf', 'web', 'image')
 PROVIDERS = {
-    'openai': ('key', 'model', 'https://platform.openai.com/api-keys'),
-    'deepseek': ('deepseekKey', 'deepseekModel', 'https://platform.deepseek.com/api_keys'),
-    'claude': ('claudeKey', 'claudeModel', 'https://platform.claude.com/settings/keys'),
-    'gemini': ('geminiKey', 'geminiModel', 'https://aistudio.google.com/apikey'),
+    'openai': ('imageModel', 'model', 'https://platform.openai.com/api-keys'),
+    'deepseek': (None, 'deepseekModel', 'https://platform.deepseek.com/api_keys'),
+    'claude': (None, 'claudeModel', 'https://platform.claude.com/settings/keys'),
+    'gemini': ('geminiImageModel', 'geminiModel', 'https://aistudio.google.com/apikey'),
 }
 
 
 def features_for(provider):
-    return [f for f in FEATURES if (provider == 'openai' or f not in ('web', 'image'))
+    return [f for f in FEATURES if (provider == 'openai' or f != 'web')
+            and (PROVIDERS[provider][0] or f != 'image')
             and (provider != 'deepseek' or f != 'pdf')]
 
 
 def preset(doc, service, label, selected):
     fields = doc['arguments']
-    key, model, _ = PROVIDERS[service]
-    settings = {name: spec.get('default', '') for name, spec in fields.items()
-                if not name.lower().endswith('key')}
-    settings.update(provider=service, guided=True)
+    image, model, _ = PROVIDERS[service]
+    visible = [model] + ([image] if 'image' in selected and image else [])
+    settings = {k: v.get('default', '') for k, v in fields.items() if k not in visible}
+    settings.update(provider=service, guided=True, imageProvider=service if image else 'openai')
     settings.update({name: name in selected for name in FEATURES})
-    # Keep the provider-specific key name across remote updates. Only Stash fills it.
     args = json.dumps(settings, ensure_ascii=False, separators=(',', ':'))[:-1]
-    args += ',"' + key + '":${args.' + key + '|json}}'
+    args += ''.join(',"' + k + '":${args.' + k + '|json}' for k in visible) + '}'
     summary = '、'.join(['文字问答'] + [fields[k]['title'].split('（')[0] for k in selected])
     header = {
         'name': 'SiriBridge · ' + label + ' 简明版',
-        'desc': f"{settings[model]} · {summary}。只填一项。启用前停用其他 Siri 覆写。API 单独计费。",
+        'desc': f"{summary}。启用后在 Safari 打开 https://siribridge.invalid/ 保存密钥，刷新模型。API 单独计费。",
+        'openUrl': doc['openUrl'],
         'author': doc['author'], 'category': doc['category'], 'version': doc['version'],
         'arguments-version': 1,
-        'arguments': {key: {**fields[key], 'required': True,
-                            'description': f"粘贴 {label} 的完整密钥。保存并应用后，对 Siri 说「让千问测试插件」。"}},
-        'http': {**doc['http'], 'script': [{**doc['http']['script'][0], 'argument': args},
-                                          *doc['http']['script'][1:]]},
+        'arguments': {k: fields[k] for k in visible},
+        'http': {**doc['http'], 'script': [
+            {**item, 'argument': args} if 'argument' in item else item
+            for item in doc['http']['script']]},
         'tiles': doc['tiles']
     }
     return yaml.safe_dump(header, allow_unicode=True, sort_keys=False, width=100000)

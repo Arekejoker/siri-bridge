@@ -64,6 +64,6 @@ function enabledFeatures(opts,chatName) {
   const providers = ['对话 '+chatName];
   if (opts.compose === true) providers.push('写作 '+route('compose'));
   if (opts.vision === true || opts.pdf === true) providers.push('附件 '+route('vision'));
-  if (opts.image === true) providers.push('绘图 OpenAI');
+  if (opts.image === true) providers.push('绘图 '+route('image'));
   return providers.join('，')+'。已开启：' + list(true) + '。已关闭：' + list(false) + '。';
 }

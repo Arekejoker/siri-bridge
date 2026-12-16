@@ -1,0 +1,75 @@
+"""Run the embedded settings UI against the packaged handler. All routes are local fixtures."""
+import json
+from pathlib import Path
+import subprocess
+
+from playwright.sync_api import sync_playwright
+import yaml
+
+root = Path(__file__).resolve().parent
+package = yaml.safe_load((root / 'dist/SiriBridge.stoverride').read_bytes())
+settings = package['script-providers']['SiriBridgeSettings']['payload']
+opts = {k: v.get('default', '') for k, v in package['arguments'].items()}
+harness = """
+const fs=require('fs'),vm=require('vm');
+const {settings,request,db,opts}=JSON.parse(fs.readFileSync(0,'utf8'));
+new vm.Script(settings).runInNewContext({
+  $argument:opts, $request:request,
+  $persistentStore:{read:k=>db[k],write:(v,k)=>{db[k]=v;return true}},
+  $httpClient:{get:(req,cb)=>cb(null,{status:200},{data:[{id:'gpt-6-example'}]})},
+  $done:({response})=>process.stdout.write(JSON.stringify({response,db}))
+});
+"""
+db = {}
+errors = []
+
+
+def handle(route):
+    req = route.request
+    if req.url not in ('https://siribridge.invalid/', 'https://siribridge.invalid/settings'):
+        errors.append('Unexpected request')
+        route.abort()
+        return
+    request = dict(url=req.url, method=req.method, headers=req.headers, body=req.post_data)
+    payload = dict(settings=settings, opts=opts, request=request, db=db)
+    reply = json.loads(subprocess.check_output(['node', '-e', harness], input=json.dumps(payload).encode()))
+    db.update(reply['db'])
+    assert 'sk-demo-only' not in reply['response']['body']
+    route.fulfill(**reply['response'])
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    page = browser.new_page(viewport={'width':375,'height':812},is_mobile=True,has_touch=True)
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.route('**/*', handle)
+    page.set_default_timeout(3500)
+    page.goto('https://siribridge.invalid/')
+    page.wait_for_selector('#panel')
+    assert page.locator('#key').get_attribute('type') == 'password'
+    assert not page.is_visible('#manage')
+    page.fill('#key','sk-demo-only')
+    page.click('#saveKey')
+    page.wait_for_selector('#manage')
+    assert page.input_value('#key') == '' and not page.is_visible('#key')
+    page.click('#refresh')
+    page.wait_for_selector('option[value="gpt-6-example"]', state='attached')
+    page.select_option('select[name=model]', 'gpt-6-example')
+    page.click('#choose')
+    page.get_by_text('模型选择已保存。').wait_for()
+    page.reload()
+    page.wait_for_selector('#manage')
+    assert page.input_value('select[name=model]')=='gpt-6-example'
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.select_option('#service','gemini')
+    page.wait_for_selector('select[name=geminiImageModel]')
+    assert page.is_visible('#key') and not page.input_value('#key')
+    page.select_option('#service','openai')
+    page.wait_for_selector('#manage')
+    page.on('dialog',lambda dialog:dialog.accept())
+    page.click('#delete')
+    page.wait_for_selector('#key')
+    assert 'sk-demo-only' not in json.dumps(db)
+    assert not errors,errors
+    print('Masked input, API list, runtime preference, account switching and deletion passed')
+    browser.close()

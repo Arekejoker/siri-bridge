@@ -54,12 +54,12 @@ function confirmCode(q) {
   const m=/^(?:请)?确认(?:绘图|画图|生图)(\d*)$/.exec(normalized);
   return m ? m[1] : null;
 }
-function queueDrawing(prompt,model) {
+function queueDrawing(prompt,route) {
   if (!save('pending',null)) return '暂时无法保存绘图确认，未调用模型。';
   if (prompt.length>1500) return '请将绘图描述缩短至 1500 字以内。';
   const code=String(Math.floor(Math.random()*9000)+1000);
-  if (!save('pending',{prompt,model,code,at:Date.now()})) return '无法保存绘图确认，未调用模型。';
-  return 'OpenAI 绘图将单独计费。主题「'+prompt.slice(0,90)+(prompt.length>90?'…':'')+
+  if (!save('pending',{prompt,model:route.model,provider:route.id,code,at:Date.now()})) return '无法保存绘图确认，未调用模型。';
+  return route.name+' 绘图将单独计费。模型 '+route.model+'。主题「'+prompt.slice(0,90)+(prompt.length>90?'…':'')+
     '」。请在 60 秒内说「让千问确认绘图 '+code+'」，或说「让千问取消绘图」。';
 }
 function webQuery(q) {

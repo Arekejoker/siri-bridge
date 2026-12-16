@@ -1,6 +1,7 @@
 name: 'SiriBridge · Stash'
-desc: '个人设备使用。停用旧版。前五项选一家服务商，只填对应的一个密钥，先说「让千问测试插件」。启用的内容会发给所选服务商，API 单独计费。'
-version: '0.1.0-beta.3'
+desc: '先启用，再用 Safari 打开 https://siribridge.invalid/ 保存密钥和刷新模型。仅限本机，API 单独计费。'
+openUrl: 'https://siribridge.invalid/'
+version: '0.1.0-beta.4'
 author: '傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm'
 category: 'AI'
 arguments-version: 1
@@ -8,7 +9,7 @@ arguments:
   provider:
     type: select
     title: '默认对话服务商'
-    description: '选择一家，只填同名密钥。语音切换仅影响文字问答，十分钟后恢复。'
+    description: '在本机设置页管理各家密钥。语音切换仅影响文字问答，十分钟后恢复。'
     default: 'openai'
     options:
       - value: openai
@@ -19,22 +20,6 @@ arguments:
         label: Claude
       - value: gemini
         label: Gemini
-  key:
-    type: input
-    title: 'OpenAI API Key'
-    description: '仅发往 api.openai.com。请用专用项目的密钥，不要分享参数页。'
-  deepseekKey:
-    type: input
-    title: 'DeepSeek API Key'
-    description: '仅发往 api.deepseek.com。'
-  claudeKey:
-    type: input
-    title: 'Claude API Key'
-    description: '仅发往 api.anthropic.com。'
-  geminiKey:
-    type: input
-    title: 'Gemini API Key'
-    description: '仅发往 generativelanguage.googleapis.com。'
   chat:
     type: switch
     title: 'Siri 文字问答'
@@ -71,9 +56,19 @@ arguments:
     default: false
   image:
     type: switch
-    title: 'OpenAI 绘图（仅用 OpenAI 密钥，另计费）'
+    title: 'AI 绘图（另计费）'
     description: '仅确认后才调用。主题暂存在本机，60 秒失效，生成图缓存 10 分钟。关闭时保留系统处理。'
     default: false
+  imageProvider:
+    type: select
+    title: '绘图服务商'
+    description: '仅在开启绘图时使用。确认前请核对服务商和模型。'
+    default: openai
+    options:
+      - value: openai
+        label: OpenAI
+      - value: gemini
+        label: Gemini
   style:
     type: input
     title: '自定义对话提示词'
@@ -110,25 +105,50 @@ arguments:
       - value: gemini
         label: Gemini
   model:
-    type: input
-    title: 'OpenAI 模型'
-    default: 'gpt-6.3-astra'
+    type: select
+    title: 'OpenAI 对话'
+    default: gpt-6.3-astra
+    options:
+      - {value: gpt-6.3-astra, label: GPT-6.3 Astra}
+      - {value: gpt-6.2-sol, label: GPT-6.2 Sol}
+      - {value: gpt-6.1-terra, label: GPT-6.1 Terra}
   deepseekModel:
-    type: input
-    title: 'DeepSeek 模型'
-    default: 'deepseek-flash'
+    type: select
+    title: 'DeepSeek 对话'
+    default: deepseek-flash
+    options:
+      - {value: deepseek-flash, label: DeepSeek Flash}
+      - {value: deepseek-v4-pro, label: DeepSeek V4 Pro}
   claudeModel:
-    type: input
-    title: 'Claude 模型'
-    default: 'claude-sonnet-5-5'
+    type: select
+    title: 'Claude 对话'
+    default: claude-sonnet-5-5
+    options:
+      - {value: claude-sonnet-5-5, label: Claude Sonnet 5.5}
+      - {value: claude-opus-5-5, label: Claude Opus 5.5}
   geminiModel:
-    type: input
-    title: 'Gemini 模型'
-    default: 'gemini-3.8-flash'
+    type: select
+    title: 'Gemini 对话'
+    default: gemini-3.8-flash
+    options:
+      - {value: gemini-3.8-flash, label: Gemini 3.8 Flash}
+      - {value: gemini-3.1-pro-preview, label: Gemini 3.1 Pro Preview}
   imageModel:
-    type: input
-    title: 'OpenAI 绘图模型'
-    default: 'gpt-image-2.5-flare'
+    type: select
+    title: 'OpenAI 绘图'
+    default: gpt-image-2.5-flare
+    options:
+      - {value: gpt-image-2.5-flare, label: GPT Image 2.5 Flare}
+      - {value: gpt-image-2.5-sunburst, label: GPT Image 2.5 Sunburst}
+  geminiImageModel:
+    type: select
+    title: 'Gemini 绘图'
+    default: gemini-3.1-flash-image
+    options:
+      - {value: gemini-3.1-flash-image, label: Nano Banana 2}
+      - {value: gemini-3-pro-image, label: Nano Banana Pro}
+      - {value: gemini-3.1-flash-lite-image, label: Nano Banana 2 Lite}
+      - {value: gemini-2.5-flash-image, label: Nano Banana}
   rates:
     type: input
     title: '可选 · 每百万 token 的估算单价（美元）'

@@ -32,7 +32,7 @@ def check(files):
         if key.lower().endswith('key') and 'default' in spec:
             raise SystemExit('Credential defaults are forbidden')
     hosts = {urlparse(url).hostname for url in re.findall(r'https?://[a-zA-Z0-9.-]+', raw.replace(r'\.', '.'))}
-    if hosts != {'prod-yabuli.qianwen.com', 'm.qianwen.com', 'api.openai.com',
+    if hosts != {'siribridge.invalid', 'prod-yabuli.qianwen.com', 'm.qianwen.com', 'api.openai.com',
                  'api.deepseek.com', 'api.anthropic.com', 'generativelanguage.googleapis.com'}:
         raise SystemExit('Review runtime host list')
     print('Release checks passed for', package['version'])

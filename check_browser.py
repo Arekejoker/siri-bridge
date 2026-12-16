@@ -36,7 +36,7 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':320,'height':700})
     page.emulate_media(color_scheme='dark')
     count=0
-    for service,size in [('openai',64),('claude',16),('gemini',16),('deepseek',8)]:
+    for service,size in [('openai',64),('claude',16),('gemini',32),('deepseek',8)]:
         page.select_option('#service',service)
         page.click('#next')
         assert page.locator('input:checked').count()==0
