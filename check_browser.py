@@ -40,6 +40,11 @@ with sync_playwright() as pw:
             assert page.evaluate('window.copied') == url
             assert '已复制' in card.locator('button').inner_text()
     page.goto(base+'?url=ignored')
+    def stage(number):
+        assert page.locator('#progress li').count()==5
+        assert page.locator('#progress li:nth-child('+str(number)+')[aria-current=step]').count()==1
+        assert page.locator('#progress .complete').count()==number-1
+    stage(1)
     check_address('#picker')
     assert page.locator('#choices button').count()==5
     assert not page.locator('input,textarea').count()
@@ -49,6 +54,7 @@ with sync_playwright() as pw:
         page.click('[data-client="'+client+'"]')
         assert page.is_visible('#launch') and not page.is_visible('#wrongHost')
         assert page.locator('#package .local:not(#simple)').get_attribute('href')=='https://siribridge.invalid/'
+        stage(2)
         check_address('#package')
         assert page.locator('#simple').is_visible()==(client=='stash')
         assert page.locator('#scriptsHint').is_visible()==(client!='stash')
@@ -64,9 +70,11 @@ with sync_playwright() as pw:
         assert page.locator('#resource').text_content()==target
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.click('#back')
+        stage(1)
     page.click('[data-client=stash]')
     page.click('#simple')
     page.wait_for_selector('#wizard')
+    stage(2)
     assert page.locator('#wizard').is_visible(),errors
     for selector in ['#install .local','footer .local']:
         link=page.locator(selector)
@@ -128,6 +136,7 @@ with sync_playwright() as pw:
     assert page.locator('.local').get_attribute('href')=='https://siribridge.invalid/'
     assert page.locator('#open').is_visible() and page.locator('.local').is_visible()
     assert not page.locator('input,textarea').count()
+    stage(2)
     check_address('article')
     check_address('article', denied=True)
     page.click('summary')

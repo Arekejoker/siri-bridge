@@ -18,7 +18,7 @@ label{font-weight:550;display:block;margin-top:10px}
 #controls label{border-top:1px solid var(--line);padding:12px 0 3px}
 #controls small{display:block;margin:0;font-weight:400}
 #controls select{font-weight:400;max-width:100%;text-overflow:ellipsis}
-#controls .warning{color:var(--red)}#reset{width:100%;margin-top:4px}button:disabled{opacity:.45}#delete{color:var(--red)}
+#controls .warning{color:var(--red)}button:disabled{opacity:.45}#delete{color:var(--red)}
 .action{background:#305bdb;color:#fff;width:100%;margin-top:9px;font-size:15px}
 #privacy{background:var(--bg);border-radius:12px;padding:6px 12px 10px;margin:9px 0}
 #customSummary{overflow-wrap:anywhere}#customFields label{font-size:14px}#customFields input{font-weight:400}
@@ -27,15 +27,30 @@ label{font-weight:550;display:block;margin-top:10px}
 #message:not(:empty){background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--line);position:sticky;top:4px;color:var(--accent);z-index:2}#message.error:not(:empty){color:var(--red)}
 h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--line);font-size:12px;border-radius:30px;padding:5px 11px;color:var(--muted)}
 __ADDRESS_CSS__
+__PROGRESS_CSS__
+#panel h2:focus{outline:none}
+#panel button:disabled{cursor:default}
+#keyStatus,#modelStatus{margin:8px 0 0}
+#keyStatus.ready{color:var(--green)}
+#models .nav,#finish .nav{display:flex;justify-content:space-between;gap:10px;align-items:center}
+#models .nav button,#finish .nav button{min-width:0}
+#summary{padding:0;list-style:none}
+#summary li{margin:8px 0;border-bottom:1px solid var(--line);padding:0 0 10px;overflow-wrap:anywhere}
+#summary small{display:block}
+#finish h2{color:var(--green);font-size:22px}
+#finish h3{font-size:16px;margin:18px 0 4px}
+#finish .example{font-size:16px;color:var(--ink);font-weight:550}
+#keys #name{font-size:15px}
 </style>
 <main>
 <header><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div><span id="tag">本机</span></header>
-<div data-local-address></div>
+  <ol id="progress" aria-label="设置进度" hidden></ol>
 <p id="message" role="status">正在读取本机设置…</p>
 <div id="panel" hidden>
-<section>
-<label for="service" style="margin:0">密钥管理</label><select id="service"></select>
-<p>保存密钥后自动读取模型。可依次添加多家服务商，再为不同功能选模型。</p>
+<section id="keys">
+<h2 tabindex="-1">配置 API Key</h2>
+<label for="service">选择服务商</label><select id="service"></select>
+<p>保存后自动读取模型。可以先添加多个账户，再一起选模型。</p>
 <div class="flex"><h2 id="name">API 密钥</h2><span id="badge"></span></div>
 <div id="privacy">
 <p><strong>本机设置</strong> · 密钥保存在当前代理客户端的脚本存储中，不上传给插件作者或下载站。</p>
@@ -62,45 +77,119 @@ __ADDRESS_CSS__
 </div>
 <div class="flex" id="manage"><button id="replace">更换密钥</button><button id="delete">移除密钥</button></div>
 <div class="flex"><small id="time"></small><button id="refresh" style="flex-shrink:0">↻ 刷新模型</button></div>
+<p id="keyStatus" role="status"></p>
+<button id="nextModels" class="action" disabled>下一步 · 选择模型 →</button>
 </section>
-<section id="models">
-<h2>功能与模型</h2>
+<section id="models" hidden>
+<div class="nav"><button id="backKeys">‹ 管理密钥</button><button id="reset">恢复默认选项</button></div>
+<h2 tabindex="-1">选择模型</h2>
 <p>只显示已配置账户返回的型号。选模型即开启，选「关闭」停用。</p>
-<p id="empty"></p>
 <div id="controls"></div>
-<p>选择后请点保存，下次请求生效。</p>
-<button id="choose" class="action">保存模型选择</button>
-<button id="reset">恢复默认选项</button>
+<p id="modelStatus" role="status"></p>
+<button id="choose" class="action" disabled>保存并完成配置</button>
+<button id="disableAll" hidden>保存并停用模型</button>
 </section>
-<div id="notes"><b>试一句「让千问测试插件」</b>
-<p>查看校验码不调用模型。再说「让千问测试模型」可验证权限，可能产生费用。</p>
-<p>刷新只更新列表，具体权限以调用结果为准。简明版如需跨服务商选择，请改用完整版。</p></div>
+<section id="finish" hidden>
+<h2 tabindex="-1">✓ 配置已保存</h2>
+<p>下次请求生效。以下是你已开启的功能。</p>
+<ul id="summary"></ul>
+<h3>先做本机检查</h3>
+<p class="example">「让千问测试插件」</p>
+<p>看到版本号和四位校验码，说明插件正在运行。这一步不调用模型。</p>
+<div id="chatTest">
+<h3>再试一次对话</h3>
+<p class="example">「让千问测试模型」</p>
+<p>这会调用对话 API，可能计费。列表读取成功不保证调用权限或余额充足。</p>
+<p class="example">「让千问用一句话解释潮汐」</p>
 </div>
+<div id="tips"></div>
+<div class="nav"><button id="editKeys">管理密钥</button><button id="editModels">修改模型</button></div>
+</section>
+</div>
+<div data-local-address></div>
 </main>
 <script>
 'use strict';
 __ADDRESS_JS__
+__PROGRESS_JS__
 const el=id=>document.getElementById(id);
-let current,busy=false;
+let current,busy=false,step=3;
+function showStep(next,focus=true) {
+  step=next;
+  showProgress(next);
+  for (const [index,id] of ['keys','models','finish'].entries()) el(id).hidden=next!==index+3;
+  if (focus) {
+    document.querySelector('#panel section:not([hidden]) h2').focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+}
+function keyGate() {
+  if (!current) return;
+  const ids=new Set(current.controls.flatMap(c=>c.options.filter(o=>o.live).map(o=>o.value)));
+  const count=[...ids].filter(value=>value.startsWith(current.id+'/')).length;
+  const editing=current.hasKey && !el('entry').hidden;
+  const ready=current.hasKey && count && !editing;
+  el('nextModels').disabled=busy || !ready;
+  el('keyStatus').classList.toggle('ready',!!ready);
+  el('keyStatus').textContent=editing?'请保存更改或取消编辑。':ready?'✓ 已读取 '+count+' 个可选型号。':
+    ids.size?'可切回有可选模型的服务商，或为当前账户读取列表。':
+    current.hasKey?'尚无可选型号，请刷新列表或检查密钥权限。':'请先保存 API Key，读取到模型后才能继续。';
+  el('refresh').disabled=busy || !current.hasKey || editing;
+}
+function summary(state) {
+  const tips={
+    composeRoute:'打开备忘录的写作工具，选择「创作」，试着写一封邀请函。',
+    visionRoute:'用一张不含隐私的照片，询问画面里有什么。',
+    pdfRoute:'选一份简短 PDF，让千问总结主要内容。',
+    imageRoute:'说「让千问画一只猫」。核对提示后再确认绘图，生成图片单独计费。',
+    webRoute:'说「让千问联网搜索今天的科技新闻」。搜索可能单独计费。',
+    memoryRoute:'说「让千问清除插件记录」可以清除对话记忆及本机使用记录。'
+  };
+  el('summary').replaceChildren();
+  el('tips').replaceChildren();
+  for (const c of state.controls) {
+    const option=c.options.find(o=>o.value===c.selected);
+    if (!option || c.selected==='off') continue;
+    const item=document.createElement('li'), label=document.createElement('small');
+    label.textContent=c.title;
+    item.append(label,option.label);
+    el('summary').append(item);
+    if (tips[c.field]) {
+      const tip=document.createElement('p');
+      tip.textContent=tips[c.field];
+      el('tips').append(tip);
+    }
+  }
+  el('chatTest').hidden=state.controls.find(c=>c.field==='chatRoute').selected==='off';
+}
 function notify(text,bad=false) {
   el('message').textContent=text;
   el('message').classList.toggle('error',bad);
 }
 function hints() {
   const chat=el('controls').querySelector('[name=chatRoute]').value;
+  let problem='',active=false;
   for (const select of el('controls').querySelectorAll('select')) {
+    if (!select.value && !problem) problem='请为待选择的功能选一个型号，或选择「关闭」。';
+    if (select.value.includes('/')) active=true;
     const inherit=select.querySelector('option[value=inherit]');
     if (!inherit) continue;
     const compatible=!!chat && chat!=='off' && [...select.options].some(o=>o.value===chat);
     inherit.disabled=!compatible;
     select.parentElement.querySelector('.warning').textContent=
       select.value==='inherit' && !compatible?'请先选兼容的默认对话模型，或为此项单独选择。':'';
+    if (select.value==='inherit' && !compatible) problem='请检查跟随默认模型的功能。';
   }
+  el('choose').disabled=busy || !!problem || !active;
+  el('disableAll').hidden=!!problem || active || !Object.keys(choices()).length;
+  el('modelStatus').textContent=problem || (active?'保存后下次请求生效。':'请至少选择一个可用型号。');
 }
 function render(state,draft) {
   current=state;
   const name=id=>state.providers.find(p=>p.id===id)?.name || '';
-  el('service').replaceChildren(...state.providers.map(p=>new Option(p.name,p.id)));
+  const listed=new Set(state.controls.flatMap(c=>c.options.filter(o=>o.live).map(o=>o.value.split('/')[0])));
+  el('service').replaceChildren(...state.providers.map(p=>
+    new Option(p.name+(listed.has(p.id)?' · 可选模型':p.hasKey?' · 已存密钥':''),p.id)));
   el('service').value=state.id;
   const custom=state.id==='custom';
   el('name').textContent=custom?'自定义接口':name(state.id)+' 密钥';
@@ -121,9 +210,6 @@ function render(state,draft) {
   el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):
     state.hasKey?'暂未取得列表，请刷新模型。':'保存密钥后自动读取。';
   const ready=state.controls.some(c=>c.options.some(o=>o.live));
-  el('empty').hidden=ready;
-  el('empty').textContent=state.hasKey?'尚无可选型号，请刷新模型或检查密钥权限。':'请先在上方保存 API Key。';
-  el('choose').hidden=!ready;
   el('controls').replaceChildren();
   for (const c of state.controls) {
     const label=document.createElement('label'), select=document.createElement('select');
@@ -131,7 +217,10 @@ function render(state,draft) {
     select.name=c.field;
     label.hidden=!ready;
     const empty=c.field!=='memoryRoute' && !c.options.some(o=>o.live);
-    if (empty && !c.pending && c.selected==='off') select.dataset.empty='true';
+    if (empty && !c.pending && c.selected==='off') {
+      select.dataset.empty='true';
+      select.disabled=true;
+    }
     if (c.pending) {
       const placeholder=new Option('待选择','');
       placeholder.disabled=true;
@@ -147,9 +236,12 @@ function render(state,draft) {
     label.append(select,help,warn);
     el('controls').append(label);
   }
+  keyGate();
   hints();
   el('reset').hidden=!ready || !state.controls.some(c=>c.selected!==c.base);
+  if (el('panel').hidden) showStep(3,false);
   el('panel').hidden=false;
+  if (!ready && step!==3) showStep(3);
 }
 // Only send edited rows. A native change to an untouched task must survive an open tab.
 const choices=()=>Object.fromEntries([...document.querySelectorAll('#controls select')]
@@ -183,15 +275,23 @@ async function call(action,data={}) {
       for(const [k,v] of Object.entries(draft)) if(v.startsWith(id+'/')) delete draft[k];
     }
     render(state,['choose','reset'].includes(action)?null:draft);
+    if (action==='choose' && data.finish) {
+      if (!state.finished) return notify('配置已变化，请重新检查模型选择。',true);
+      summary(state);
+      showStep(5);
+    }
     refreshAfterSave=action==='saveKey';
-    notify(({reset:'已恢复默认选项。',load:'',saveKey:'密钥已保存。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'已读取模型，请在下方选择并保存。'})[action]);
+    notify(({reset:'已恢复默认选项。',load:'',saveKey:'密钥已保存。',choose:data.finish?'':'已保存，模型功能已关闭。',remove:'本机密钥已移除。',refresh:'已读取模型。点「下一步」继续，或再添加其他账户。'})[action]);
   } catch {
     el('service').value=current?.id || '';
     notify('无法读取本机设置。检查代理连接和插件版本后重新打开此页。',true);
   } finally {
     busy=false;
     document.querySelectorAll('button,select,input').forEach(x=>x.disabled=x.dataset.empty==='true');
-    el('refresh').disabled=!current?.hasKey;
+    if (current) {
+      keyGate();
+      hints();
+    }
   }
   if (refreshAfterSave) return call('refresh');
 }
@@ -201,6 +301,7 @@ el('replace').onclick=()=>{
   el('entry').hidden=!el('entry').hidden;
   if (current.config && el('entry').hidden) return render(current,choices());
   el('replace').textContent=el('entry').hidden?'更换密钥':'取消编辑';
+  keyGate();
 };
 el('delete').onclick=()=>{if(confirm('移除此服务商的密钥和列表缓存，并清除会话记忆和待确认绘图？'))call('remove')};
 el('saveKey').onclick=()=>{
@@ -217,7 +318,11 @@ el('saveKey').onclick=()=>{
   el('key').value='';
   call('saveKey',{key});
 };
-el('choose').onclick=()=>call('choose',{values:choices()});
+el('nextModels').onclick=()=>{notify('');showStep(4)};
+el('backKeys').onclick=el('editKeys').onclick=()=>{notify('');showStep(3)};
+el('editModels').onclick=()=>{notify('');showStep(4)};
+el('choose').onclick=()=>call('choose',{values:choices(),finish:true});
+el('disableAll').onclick=()=>call('choose',{values:choices()});
 el('reset').onclick=()=>{if(confirm('恢复本机页面的默认选项？密钥会保留。'))call('reset')};
 el('refresh').onclick=()=>call('refresh');
 window.addEventListener('pagehide',()=>{el('key').value=''});

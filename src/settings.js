@@ -49,10 +49,10 @@ function settings() {
     }
     return result;
   }
-  function state(error) {
+  function state(error,finished=false) {
     const account=custom && customAccount();
     const config=account ? {base:account.base,api:account.api,revision:account.revision} : undefined;
-    return respond({id,config,
+    return respond({id,config,finished,
       providers:available.map(i=>({id:i,name:PROVIDERS[i].label || PROVIDERS[i].name,hasKey:!!read('credential.'+i)})),
       hasKey:!!read(keySlot),controls:controls(),updated:modelCatalog(id)?.at,error});
   }
@@ -78,7 +78,7 @@ function settings() {
       if (key.length>2048 || !/^[!-~]+$/.test(key) || /^(?:sk-admin-|sk-proj-|sk-ant-|AIza|AQ\.)/i.test(key) ||
           Object.keys(PROVIDERS).some(i=>i!=='custom' && read('credential.'+i)===key))
         return state('请使用自定义服务商专用的密钥，不要复用官方密钥。');
-      if (req.model) return state('请刷新列表后在下方选择型号。');
+      if (req.model) return state('请刷新列表后在下一步选择型号。');
       if (base.includes(key)) return state('请勿将密钥写入地址。');
       const same=prior && base===prior.base && api===prior.api && key===prior.key;
       const revision=same?prior.revision:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -111,7 +111,23 @@ function settings() {
       if (value===opts[field]) delete choices[field];
       else choices[field]={base:opts[field],value,revision:value.startsWith('custom/')?customAccount()?.revision:undefined};
     }
-    return state(save(routeSlot(opts),choices)?undefined:'设置保存失败。');
+    // Re-check the complete selection against the current catalog, including
+    // unchanged rows. Another tab may have replaced a key or refreshed the list.
+    if (req.finish===true) {
+      const value=c=>req.values[c.field] ?? (c.pending?'':c.selected);
+      const chat=value(allowed.find(c=>c.field==='chatRoute'));
+      let active=false;
+      for (const c of allowed) {
+        const selected=value(c);
+        if (!selected) return state('请为待选择的功能选择型号或关闭。');
+        if (selected==='inherit' && !c.options.some(o=>o.live && o.value===chat))
+          return state('默认对话模型不支持此功能，请单独选模型。');
+        if (c.options.some(o=>o.live && o.value===selected)) active=true;
+      }
+      if (!active) return state('请至少选择一个可用型号。');
+    }
+    if (!save(routeSlot(opts),choices)) return state('设置保存失败。');
+    return state(undefined,req.finish===true);
   }
   return respond({},400);
 }

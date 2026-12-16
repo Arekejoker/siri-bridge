@@ -35,6 +35,7 @@ function selectClient(id) {
   element('manualHint').textContent=tips[id][1];
   element('copyResult').textContent='';
   element('links').querySelector('details').open=false;
+  showProgress(2);
   element('picker').hidden=true;
   element('package').hidden=false;
   element('clientTitle').focus({preventScroll:true});
@@ -50,7 +51,9 @@ for (const id of ['shadowrocket','surge','loon','quantumult','stash']) {
   row.onclick=()=>selectClient(id);
   element('choices').append(row);
 }
+showProgress(1);
 element('back').onclick=()=>{
+  showProgress(1);
   element('package').hidden=true;
   element('picker').hidden=false;
   window.scrollTo(0,0);

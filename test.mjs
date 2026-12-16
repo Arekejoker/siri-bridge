@@ -1098,3 +1098,22 @@ test('only live models can be chosen, and empty lists, changed keys and revoked 
   assert.equal(models(settings({action:'remove'})).length,0);
   assert(choose('openai/gpt-6-abc').error);
 });
+
+test('setup completion requires a saved, live model and compatible inherited choices',()=>{
+  const {settings}=settingsDevice();
+  const finish=(values,fail=false)=>settings({action:'choose',values,finish:true},[],settingsHeaders,fail);
+  const valid={chatRoute:'openai/gpt-6-example',composeRoute:'inherit'};
+  assert(!finish(valid).finished);
+  settings({action:'saveKey',key:'sk-local-only'});
+  assert(!finish(valid).finished);
+  settings({action:'refresh'},[{data:[{id:'gpt-6-example'}]}]);
+  assert(!finish({}).finished);
+  assert(!finish({chatRoute:'off',memoryRoute:'last1'}).finished);
+  assert(!finish(valid,true).finished);
+  assert(finish(valid).finished);
+  assert(!finish({chatRoute:'off'}).finished);
+  assert(finish({}).finished);
+  settings({action:'refresh'},[{data:[{id:'gpt-6-other'}]}]);
+  assert(!finish({}).finished);
+  assert(!finish(valid).finished);
+});

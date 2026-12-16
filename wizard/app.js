@@ -1,9 +1,10 @@
 'use strict';
+showProgress(2);
 const byId = id => document.getElementById(id);
 const services = catalog.providers;
 const picker = byId('service');
 const steps = [...document.querySelectorAll('article > section')];
-const markers = [...document.querySelectorAll('.steps li')];
+const substeps = ['选择服务商','选择功能','导入 Stash'];
 const hosted = location.protocol === 'https:';
 let step = 0;
 let mask = 0;
@@ -20,10 +21,8 @@ function changeStep(next, focus = true) {
   step = next;
   steps.forEach((section, i) => {
     section.hidden = i !== step;
-    markers[i].classList.toggle('active', i <= step);
-    if (step === i) markers[i].setAttribute('aria-current', 'step');
-    else markers[i].removeAttribute('aria-current');
   });
+  byId('substep').textContent='简明版 · '+substeps[step]+'（'+(step+1)+'/3）';
   if (focus) {
     steps[step].querySelector('h1').focus({preventScroll:true});
     window.scrollTo(0, 0);

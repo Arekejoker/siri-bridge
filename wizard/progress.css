@@ -1,0 +1,40 @@
+#progress {
+  --track:var(--rule,var(--line));
+  --success:#14764e;
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+  margin:0 0 20px;
+  padding:0;
+  list-style:none;
+  font-size:13px;
+  color:var(--soft,var(--muted));
+  text-align:center;
+}
+@media(prefers-color-scheme:dark){#progress{--success:#65ddb0}}
+#progress li{position:relative}
+#progress li+li:before {
+  content:"";
+  position:absolute;
+  height:3px;
+  left:calc(-50% + 17px);
+  right:calc(50% + 17px);
+  top:13px;
+  background:var(--track);
+  border-radius:2px;
+}
+#progress span {
+  display:grid;
+  place-items:center;
+  margin:0 auto 5px;
+  width:28px;
+  height:28px;
+  border:1px solid var(--track);
+  border-radius:50%;
+  background:var(--paper,var(--card));
+  font-weight:650;
+}
+#progress [aria-current]{font-weight:650;color:var(--accent)}
+#progress [aria-current] span{color:white;background:#305bdb;border-color:transparent}
+#progress .complete{color:var(--success)}
+#progress .complete span{background:var(--success);color:var(--paper,var(--card));border-color:transparent;font-size:16px}
+#progress .complete+li:before{background:var(--success)}

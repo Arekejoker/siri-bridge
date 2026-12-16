@@ -75,9 +75,10 @@ def build():
         if name == 'SiriBridgeSettings':
             code = code.replace('__MODELS__', json.dumps(models, ensure_ascii=False))
             html = source('settings.html')
-            for ext in ('css', 'js'):
-                asset = (ROOT / 'wizard' / ('address.' + ext)).read_text(encoding='utf-8')
-                html = html.replace('__ADDRESS_' + ext.upper() + '__', asset)
+            for widget in ('address', 'progress'):
+                for ext in ('css', 'js'):
+                    asset = (ROOT / 'wizard' / (widget + '.' + ext)).read_text(encoding='utf-8')
+                    html = html.replace(f'__{widget.upper()}_{ext.upper()}__', asset)
             code = code.replace('__PAGE__', json.dumps(html, ensure_ascii=False))
         if name == 'SiriBridgePicture':
             avatar = (ROOT / 'assets/aoman.jpg').read_bytes()

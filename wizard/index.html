@@ -9,6 +9,8 @@
   <title>SiriBridge · 安装向导</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="address.css">
+  <link rel="stylesheet" href="progress.css">
+  <script defer src="progress.js"></script>
   <script defer src="address.js"></script>
   <script defer src="catalog.js"></script>
   <script defer src="clients.js"></script>
@@ -20,12 +22,13 @@
     <div><strong>SiriBridge</strong><small>傲慢 · iPhone 安装向导</small></div>
     <span id="version"></span>
   </header>
+  <ol id="progress" aria-label="设置进度" hidden></ol>
   <noscript>请在 Safari 中打开此页并启用 JavaScript。</noscript>
   <article id="picker">
     <h1>你用哪款代理软件？</h1>
     <p>选择手机上正在使用的客户端。需要 Siri 已能调用千问。</p>
     <nav id="choices" aria-label="代理软件"></nav>
-    <p class="note">已安装并启用 SiriBridge？</p>
+    <p class="note">已经启用插件？可直接继续本机设置。</p>
     <a class="local" href="https://siribridge.invalid/" target="_blank" rel="noreferrer">打开本机设置 · 配置 API Key ↗</a>
   </article>
   <article id="package" hidden>
@@ -51,7 +54,7 @@
     <div class="check">
       <h2>启用后先做本机测试</h2>
       <p>只启用一个版本。请确认脚本与 HTTPS 解密已启用，仅使用自己设备生成的证书。</p>
-      <p>说「让千问测试插件」。看到版本和校验码后，再打开设置。此测试不调用模型。</p>
+      <p>说「让千问测试插件」。看到版本和校验码后，点下方「配置 API Key」继续。此测试不调用模型。</p>
       <a class="local" href="https://siribridge.invalid/" target="_blank" rel="noreferrer">配置 API Key 与模型 ↗</a>
       <p>确认地址为 siribridge.invalid，遇到证书警告请停止。密钥保存在当前客户端，换客户端需重新填写。</p>
     </div>

@@ -9,6 +9,8 @@
   <title>SiriBridge · 安装向导</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="address.css">
+  <link rel="stylesheet" href="progress.css">
+  <script defer src="progress.js"></script>
   <script defer src="address.js"></script>
   <script defer src="catalog.js"></script>
   <script defer src="app.js"></script>
@@ -20,9 +22,10 @@
     <div><strong>SiriBridge</strong><small>傲慢 · Stash 安装向导</small></div>
     <span id="version"></span>
   </header>
+  <ol id="progress" aria-label="设置进度" hidden></ol>
   <noscript>请在 Safari 中启用 JavaScript 后打开安装向导。</noscript>
   <article id="wizard" hidden>
-    <ol class="steps" aria-label="安装进度"><li>选择服务</li><li>选择功能</li><li>导入 Stash</li></ol>
+    <p id="substep"></p>
     <section id="provider">
       <h1 tabindex="-1">你有哪家的 API 密钥？</h1>
       <p>选择服务商，稍后在手机本机设置页填写密钥。</p>
