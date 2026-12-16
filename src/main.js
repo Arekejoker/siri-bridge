@@ -53,7 +53,7 @@ function runFull() {
   const probe = command === 'model';
   if (command === 'clear') {
     const cleared = [save('voice',null), save('pending',null), save('history',null), save('status',null), save('usage',null), clearPicture(), clearPicture('sample')].every(Boolean);
-    return answer(cleared ? 'SiriBridge 本机记录已清除。' : '无法确认记录已清除，请检查 Stash 脚本存储。');
+    return answer(cleared ? 'SiriBridge 本机记录已清除。' : '无法确认记录已清除，请检查本机脚本存储。');
   }
   const pending=pendingDrawing();
   if (pending && opts?.image!==true) save('pending',null);
@@ -75,12 +75,12 @@ function runFull() {
   if (command === 'pictureStatus') return answer(imageStatus());
   if (command === 'sample') {
     const item = storePicture(TEST_PNG,'sample');
-    if (!item) return answer('无法缓存本机测试图，请检查 Stash 脚本存储。');
+    if (!item) return answer('无法缓存本机测试图，请检查本机脚本存储。');
     return send(pictureBody(common,item,'显示测试','本机测试图，蓝、黄、红三色。未调用绘图接口。'));
   }
   if (command === 'status') return answer('SiriBridge，' + statusText() + '。');
   if (typeof opts?.chat !== 'boolean') {
-    return command ? answer('SiriBridge 未收到参数，请在 Stash 重新保存并应用。') : $done({});
+    return command ? answer('SiriBridge 未收到参数，请检查插件是否已正确启用。') : $done({});
   }
   const target=direct && switchTarget(question);
   if (target && opts.guided) return answer('简明版固定使用一家服务商。更换请重新打开安装向导，或使用完整版。');

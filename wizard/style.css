@@ -56,3 +56,10 @@ footer details:last-of-type{margin-bottom:8px}footer details[open]{padding-botto
 @media(max-width:365px){main{padding-inline:10px}.pair{font-size:13px}.steps{font-size:12px}.guide{font-size:13px}#version{padding:4px 7px}}
 
 .local{display:block;margin-top:10px;padding:13px;border:1px solid var(--accent);border-radius:13px;text-align:center;font-weight:600}
+#choices button{display:grid;grid-template-columns:1fr auto auto;gap:10px;text-align:left;align-items:center;width:100%;padding:16px 2px;border-bottom:1px solid var(--rule)}
+#choices button:first-child{border-top:1px solid var(--rule)}
+#choices button:after{content:'›';color:var(--accent);font-size:22px;line-height:1}
+#choices button:is(:focus-visible,:active,:hover){color:var(--accent);background:var(--base)}
+#choices small{text-align:right}#back{color:var(--accent);margin:-8px 0 12px;font-size:14px}
+#wrongHost{color:var(--soft);font-size:14px}#copyResult:empty{display:none}
+@media(max-width:355px){#choices button{gap:6px;font-size:15px}#choices small{font-size:12px}}

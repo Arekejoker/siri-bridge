@@ -86,10 +86,10 @@ function selectRoute(opts,feature) {
 function routeProblem({id,name,key,model},feature) {
   if (id==='custom') {
     if (!['chat','compose'].includes(feature)) return '自定义接口仅支持对话和写作，未发送附件。';
-    if (!key || !customID(model)) return '请点 Stash 首页的 SiriBridge 卡片，在「自定义」中保存接口、API Key 和模型 ID。';
+    if (!key || !customID(model)) return '请打开 https://siribridge.invalid/ 在「自定义」中保存接口、API Key 和模型 ID。';
     return;
   }
-  if (!key) return '请点 Stash 首页的 SiriBridge 卡片，填写 '+name+' API Key。也可在 Safari 打开 https://siribridge.invalid/';
+  if (!key) return '请在 Safari 打开 https://siribridge.invalid/ 填写 '+name+' API Key。';
   if (/^key_/i.test(key)) return '填写的是密钥编号，请使用创建时显示的完整 API Key。';
   if (!/^[!-~]+$/.test(key) || /^sk-admin-/i.test(key) ||
       (id === 'openai' && !/^sk-/.test(key)) ||

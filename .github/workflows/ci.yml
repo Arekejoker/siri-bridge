@@ -1,4 +1,4 @@
-name: Verify Stash package
+name: Verify SiriBridge packages
 on: [push, pull_request]
 permissions:
   contents: read
@@ -21,3 +21,4 @@ jobs:
       - run: node --test test.mjs
       - run: python3 build_site.py
       - run: python3 test_site.py
+      - run: node --test test_clients.mjs

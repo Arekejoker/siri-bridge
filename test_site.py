@@ -3,11 +3,21 @@ import json
 import re
 import yaml
 
+from clients import site_root, CLIENTS
 from build_site import DEST, FEATURES, OUT, PROVIDERS, ROOT, KEY_LINKS
 
 
 def check_site(directory=DEST):
     catalog = json.loads((directory / 'catalog.js').read_text().removeprefix('const catalog = ').removesuffix(';\n'))
+    assert site_root(catalog['base'])==catalog['base']
+    assert list(catalog['clients'])==list(CLIENTS)
+    for invalid in ['http://invalid.example/', 'https://user@test.example/x', 'https://test.example/x?y',
+                    'https://test.example/x#frag', 'https://test.example/../a', 'https://test.example:99999/']:
+        try:
+            site_root(invalid)
+        except ValueError:
+            continue
+        raise AssertionError('Unsafe hosting URL')
     base = OUT.read_bytes()
     assert (directory / 'SiriBridge.stoverride').read_bytes() == base
     assert (directory / 'aoman.jpg').read_bytes() == (ROOT / 'assets/aoman.jpg').read_bytes()
@@ -74,7 +84,8 @@ def check_site(directory=DEST):
                     assert value == ('last4' if f=='memory' else 'inherit')
     assert {p.name for p in (directory / 'packs').iterdir()} == files
     assert {p.name for p in directory.iterdir()} == {'packs','aoman.jpg','catalog.js','index.html',
-                                                     'style.css','app.js','install.html','install.js','SiriBridge.stoverride'}
+                                                     'style.css','app.js','install.html','install.js','SiriBridge.stoverride',
+                                                     'clients','clients.js','stash.html'}
     print(f'Validated {len(files)} keyless presets')
 
 

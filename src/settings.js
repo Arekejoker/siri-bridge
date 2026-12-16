@@ -110,7 +110,7 @@ function settings() {
         save('models.'+id,null)].every(Boolean) || !save(keySlot,key)) return state('本机写入失败，请重新检查。');
     return state();
   }
-  if (req.action==='reset') return state(save(routeSlot(opts),null)?undefined:'无法恢复 Stash 参数。');
+  if (req.action==='reset') return state(save(routeSlot(opts),null)?undefined:'无法恢复默认选项。');
   if (req.action==='choose') {
     const choices=savedRoutes(opts);
     const allowed=controls();
@@ -125,4 +125,4 @@ function settings() {
   }
   return respond({},400);
 }
-try { settings(); } catch { respond({error:'请检查当前覆写配置。'},400); }
+try { settings(); } catch { respond({error:'请检查当前插件配置。'},400); }

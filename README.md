@@ -1,4 +1,4 @@
-# SiriBridge · Stash
+# SiriBridge · iPhone
 
 ![傲慢的数字人头像](assets/aoman.jpg)
 
@@ -6,13 +6,29 @@
 
 给国行 iPhone 的千问扩展加一个模型选择器。可以用 DeepSeek 做日常问答、Claude 写稿、Gemini 看图，也可以只填一个 OpenAI Key。
 
-[直接下载完整版](dist/SiriBridge.stoverride) · [真机验收清单](docs/DEVICE_CHECK.md) · [数据与隐私](SECURITY.md) · [MIT 许可证](LICENSE)
+[下载 Stash 完整版](dist/SiriBridge.stoverride) · [真机验收清单](docs/DEVICE_CHECK.md) · [数据与隐私](SECURITY.md) · [MIT 许可证](LICENSE)
 
-**0.1.0-beta.7.1** 面向已经能在 Siri 里使用千问的个人设备。项目独立开发，未获 Apple 或模型服务商背书。插件在本机处理匹配的千问扩展请求，系统界面仍会显示「千问」。它不会修改 iOS，也不接管闹钟、电话等 Siri 系统功能。
+**0.1.0-beta.8** 面向已经能在 Siri 里使用千问的个人设备。项目独立开发，未获 Apple 或模型服务商背书。插件在本机处理匹配的千问扩展请求，系统界面仍会显示「千问」。它不会修改 iOS，也不接管闹钟、电话等 Siri 系统功能。
 
 当前版本已做离线模拟测试。各家 API 的实际可用性、不同 iOS 版本上的识图、写作和图片显示仍需真机验证。系统更新可能改变扩展行为。
 
-## 第一次使用 · 推荐简明版
+## 选择代理软件
+
+在 iPhone Safari 打开安装页，选择正在使用的客户端，再点导入。未跳转时展开「没跳转？手动导入」，按提示复制对应资源地址。启用前停用其他 SiriBridge 版本，阅读[数据与隐私](SECURITY.md)。请只在自己管理的设备上使用。
+
+| 客户端 | 导入内容 | 说明 |
+| --- | --- | --- |
+| Shadowrocket（小火箭） | 远程模块 | [社区导入说明](https://github.com/osience/shadowrocket)，实验适配 |
+| Surge | [模块](https://manual.nssurge.com/profile/module.html) | [通过 URL 导入](https://manual.nssurge.com/tools/url-scheme.html)，实验适配 |
+| Loon | [插件](https://nsloon.app/docs/Plugin/) | [通过 URL 导入](https://nsloon.app/docs/Scheme/)，实验适配 |
+| Quantumult X | [远程重写](https://github.com/crossutility/Quantumult-X/blob/master/url-scheme.md) | 只添加重写资源。请求直接返回、超时和二进制图片均待真机确认 |
+| Stash | [覆写](https://stash.wiki/configuration/override) | 完整版和单服务商简明版，脚本内嵌 |
+
+前四款使用完整版预设，导入时需能访问安装站点上的三个脚本。下载失败时检查该客户端能否访问站点，确认脚本已完成更新。首次使用先说「让千问测试插件」，核对版本和校验码，再在同一台设备的 Safari 打开 [本机设置](https://siribridge.invalid/)。该页仅在对应插件和本机 HTTPS 解密生效时可用。若有证书警告或地址变化，停止输入密钥。换客户端需要重新设置密钥和模型。
+
+五款客户端共用问答、写作和设置逻辑。首页卡片和原生参数页目前仅为 Stash 提供。付费绘图前请先验证「让千问测试图片」。离线测试无法证明设备上的导入、域名处理、图片展示或真实服务调用均可用。
+
+## Stash 简明版
 
 安装向导是配套网页，日常使用只需要 Stash。请先确认 Stash 5.0+ 已连接、Siri 能正常使用千问，并了解[本机 HTTPS 解密与数据去向](SECURITY.md)。
 
@@ -25,11 +41,11 @@
 
 ## 本机设置 · 密钥与模型
 
-1. 启用覆写后，点 **Stash 首页 → SiriBridge · 配置 API Key ↗**。也可用同一台 iPhone 的 Safari 打开 [本机设置](https://siribridge.invalid/)，在覆写参数的「默认对话模型」下也能找到网址。[Stash 参数表单](https://stash.wiki/configuration/override)没有专门的跳转按钮。若说明里的网址无法点开，请使用[首页卡片](https://stash.wiki/script/tile)。这个保留地址由 Stash 在手机上响应。若网页无法访问，检查是否启用新版、连接和脚本是否正常。出现证书警告时不要继续。
-2. 选择服务商，粘贴专用密钥，点「保存到本机」。输入框遮挡内容，保存后不再显示原值。密钥明文保存在 Stash 脚本存储中，未使用 iOS 钥匙串。插件不把密钥上传给作者或下载站，刷新列表和调用模型时会发送给对应服务商验证。Beta 4 和 Beta 5 的本机密钥仍可使用。升级后请核对模型和功能选择。更早版本的明文密钥参数需手动清理。
+1. 启用后，Stash 用户可点 **Stash 首页 → SiriBridge · 配置 API Key ↗**。也可用同一台 iPhone 的 Safari 打开 [本机设置](https://siribridge.invalid/)，在覆写参数的「默认对话模型」下也能找到网址。[Stash 参数表单](https://stash.wiki/configuration/override)没有专门的跳转按钮。若说明里的网址无法点开，请使用[首页卡片](https://stash.wiki/script/tile)。这个保留地址由 Stash 在手机上响应。若网页无法访问，检查是否启用新版、连接和脚本是否正常。出现证书警告时不要继续。
+2. 选择服务商，粘贴专用密钥，点「保存到本机」。输入框遮挡内容，保存后不再显示原值。密钥明文保存在当前客户端的脚本存储中，未使用 iOS 钥匙串。插件不把密钥上传给作者或下载站，刷新列表和调用模型时会发送给对应服务商验证。Beta 4 和 Beta 5 的本机密钥仍可使用。升级后请核对模型和功能选择。更早版本的明文密钥参数需手动清理。
 3. 点「刷新模型」可按需读取所选接口提供的模型列表。上方的「密钥管理」只决定要管理哪个账户。下方的「功能与模型」可同时选择多家模型。刷新失败会保留旧列表，列表不保证账号有实际调用权限。
 4. 每项功能只选一次。选模型即开启，选「关闭」停用该项。写作、识图和 PDF 可选「跟随默认模型」。如果默认对话关闭或模型不支持该任务，请单独选一个可用模型。比如要用 Gemini 绘图，保存 Gemini 密钥，在「绘图模型」选「Gemini · Nano Banana Pro」，点「保存模型选择」即可。
-5. Stash 参数提供内置列表，本机页还显示 API 刷新的型号。本机选择只影响当前版本的对应预设，下一次请求生效，不会回写 Stash 界面。脚本读到某项 Stash 参数变化后，会取消该项的本机选择。点「恢复 Stash 参数」可一次清除本覆写的本机选择，密钥保留。更换密钥会清除该服务商的模型列表缓存、会话记忆和待确认绘图，保留功能选择。
+5. Stash 参数提供内置列表，本机页还显示 API 刷新的型号。本机选择只影响当前版本的对应预设，下一次请求生效，不会回写 Stash 界面。脚本读到某项 Stash 参数变化后，会取消该项的本机选择。点「恢复默认选项」可一次清除本覆写的本机选择，密钥保留。更换密钥会清除该服务商的模型列表缓存、会话记忆和待确认绘图，保留功能选择。
 
 接口说明见 [OpenAI](https://developers.openai.com/api/reference/resources/models/methods/list)、[DeepSeek](https://api-docs.deepseek.com/api/list-models/)、[Claude](https://platform.claude.com/docs/en/api/models/list) 和 [Gemini](https://ai.google.dev/api/models)。
 
@@ -37,14 +53,14 @@
 
 服务商列表只有 OpenAI、Anthropic（Claude）、Gemini、DeepSeek 和一个「自定义」位置。简明版在安装向导中选一家，完整版在本机页切换。安装向导不会收集自定义地址或密钥。
 
-1. 启用覆写，点首页的 SiriBridge 卡片，在「密钥管理」选「自定义」。按服务商说明选择 OpenAI 兼容的 Chat Completions 或 Responses。
+1. 启用插件，打开本机设置页，在「密钥管理」选「自定义」。按服务商说明选择 OpenAI 兼容的 Chat Completions 或 Responses。
 2. 填写 HTTPS 域名和基础路径，例如 `https://gateway.example.org/v1`。保留服务商要求的路径和端口，插件会追加 `/chat/completions` 或 `/responses`。不要填写完整请求接口、查询串、IP 地址或 HTTP 地址。
 3. 填这家服务商的专用 API Key。知道模型 ID 时可直接填，如 `vendor/model-name`。否则先保存，点「刷新模型」读取 `/models`，再到下方选具体型号。不提供列表的服务需手填模型 ID。
 4. 在「默认对话模型」或「写作模型」中选择自定义型号并保存。仅保存接口不会切换正在使用的内置模型。若默认对话已选自定义，可说「让千问测试模型」核对返回标识，可能计费。
 
 自定义仅支持文本问答、写作和可选的会话记忆。附件不会发给自定义接口。联网、识图、PDF 和绘图仍需另选受支持的内置模型。服务端应支持 Bearer 鉴权和非流式响应。使用第三方接口前请阅读[数据去向](SECURITY.md)。
 
-## 直接使用完整版
+## 直接使用 Stash 完整版
 
 1. 先在未启用插件时确认「让千问讲个故事」能得到正常回复。没有千问扩展的设备无法通过此插件开通。
 2. 使用 Stash 5.0 或更高版本。停用其他处理同一扩展的覆写，包括旧版、简明版、Siri Lite 和 Siri Full。先读[隐私说明](SECURITY.md)，确认理解 Stash 在本机解密相关流量的影响。仅使用自己设备生成的 CA。
@@ -118,10 +134,13 @@ python3 verify_release.py
 node --test test.mjs
 python3 build_site.py
 python3 test_site.py
+node --test test_clients.mjs
 ```
 
-安装向导源码位于 `wizard/`。构建后只将 `out/install/` 整个目录放到可信 HTTPS 静态站点，保留子目录和文件名。打开 `install.html` 可直接导入完整版并进入本机设置。打开带尾斜杠的目录地址或 `index.html` 可选择简明版。网页根据所在地址生成[导入远程覆写链接](https://stash.wiki/faq/url-schema)。浏览器无需上传密钥或运行本地服务。可选的 `python3 check_browser.py` 与 `python3 check_settings.py` 需要已安装 Playwright 和 Chromium，通过本地模拟 HTTPS 路由检查移动端流程。
+默认构建使用保留的示例地址，供本机测试。正式部署前请用实际 HTTPS 目录重新生成模块和插件，例如 `python3 build_site.py --base-url https://downloads.example.org/siribridge/v8/`。路径会写入安装包，请勿使用带凭证或令牌的地址。客户端只会在部署目录匹配时显示远程导入按钮。
 
-编辑 `src/` 后重新构建，提交时同时更新 `dist/`。安装包完全内嵌，运行时无需从代码仓库加载脚本。
+安装向导源码位于 `wizard/`。构建后只将 `out/install/` 整个目录放到可信 HTTPS 静态站点，保留子目录和文件名。带尾斜杠的目录地址或 `index.html` 打开客户端选择页，`install.html` 和 `stash.html` 分别直达 Stash 完整版和简明版。网页根据所在地址生成[导入远程覆写链接](https://stash.wiki/faq/url-schema)。浏览器无需上传密钥或运行本地服务。可选的 `python3 check_browser.py` 与 `python3 check_settings.py` 需要已安装 Playwright 和 Chromium，通过本地模拟 HTTPS 路由检查移动端流程。
+
+编辑 `src/` 后重新构建，提交时同时更新 `dist/`。Stash 覆写内嵌脚本，其他客户端的配置引用 `clients/` 中带内容摘要的脚本。发布新版本时请保留旧版本的资源。
 
 部分消息格式、写作、图像与字节处理代码改编自 [baby (Yu9191) 的 siri-llm 1.6.2](https://github.com/githubdulong/Script/tree/0269e9de4ee4ccc120a6fe1585b68e760e9c0c45/BabyBackup/siri-llm)，保留原作者署名与 MIT 许可证。新增 Stash 表单、服务商适配、会话管理、用量统计和测试。参考 [Stash 覆写与参数](https://stash.wiki/configuration/override) 和 [MitM 说明](https://stash.wiki/http-engine/mitm)。

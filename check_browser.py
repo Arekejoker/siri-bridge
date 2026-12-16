@@ -1,7 +1,10 @@
 from pathlib import Path
+import json
 from urllib.parse import urlsplit,parse_qs
 from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parent / 'out' / 'install'
+catalog=json.loads((root/'catalog.js').read_text().removeprefix('const catalog = ').removesuffix(';\n'))
+base=catalog['base']
 with sync_playwright() as pw:
     browser=pw.chromium.launch()
     page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1, color_scheme='light')
@@ -9,13 +12,39 @@ with sync_playwright() as pw:
     errors=[]
     page.on("pageerror", lambda err: errors.append(str(err)))
     def handle(route):
-        u=urlsplit(route.request.url)
-        if u.netloc!='install.example' or not u.path.startswith('/test/'):
+        url=route.request.url
+        u=urlsplit(url)
+        if not url.startswith(base):
             errors.append(u.netloc)
             return route.abort()
-        route.fulfill(path=root/(u.path[6:] or 'index.html'))
+        route.fulfill(path=root/(u.path[len(urlsplit(base).path):] or 'index.html'))
     page.route('**/*', handle)
-    page.goto('https://install.example/test/')
+    page.goto(base+'?url=ignored')
+    assert page.locator('#choices button').count()==5
+    assert not page.locator('input,textarea').count()
+    for client,prefix in [('shadowrocket','shadowrocket://install?module='),('surge','surge:///install-module?url='),
+                          ('loon','loon://import?plugin='),('quantumult','quantumult-x:///add-resource?remote-resource='),
+                          ('stash','stash://install-override?url=')]:
+        page.click('[data-client="'+client+'"]')
+        assert page.is_visible('#launch') and not page.is_visible('#wrongHost')
+        assert page.locator('#package .local:not(#simple)').get_attribute('href')=='https://siribridge.invalid/'
+        assert page.locator('#simple').is_visible()==(client=='stash')
+        assert page.locator('#scriptsHint').is_visible()==(client!='stash')
+        scheme=page.locator('#launch').get_attribute('href')
+        target=base+('SiriBridge.stoverride' if client=='stash' else catalog['clients'][client]['file'])
+        assert scheme.startswith(prefix) and page.locator('#file').get_attribute('href')==target
+        query=parse_qs(urlsplit(scheme).query)
+        if client=='quantumult':
+            assert json.loads(query['remote-resource'][0])=={'rewrite_remote':[target+', tag=SiriBridge, enabled=true']}
+        else:
+            assert list(query.values())==[[target]]
+        page.click('#links summary')
+        assert page.locator('#resource').text_content()==target
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        page.click('#back')
+    page.click('[data-client=stash]')
+    page.click('#simple')
+    page.wait_for_selector('#wizard')
     assert page.locator('#wizard').is_visible(),errors
     for selector in ['#install .local','footer .local']:
         link=page.locator(selector)
@@ -31,7 +60,7 @@ with sync_playwright() as pw:
     check_width()
     page.evaluate("Object.defineProperty(navigator, 'clipboard', {value:{writeText: async s=>window.copyForTest=s}})")
     page.click('#copy')
-    assert page.evaluate('window.copyForTest')=='https://install.example/test/packs/openai-0.stoverride'
+    assert page.evaluate('window.copyForTest')==base+'packs/openai-0.stoverride'
     page.evaluate("navigator.clipboard.writeText=async ()=>{throw Error('rejected')}; void 0")
     page.click('#copy')
     assert page.locator('#manual').get_attribute('open') is not None
@@ -53,10 +82,10 @@ with sync_playwright() as pw:
           });
         }''')
         for mask,(scheme,target) in enumerate(urls):
-            expected=f'https://install.example/test/packs/{service}-{mask}.stoverride'
+            expected=f'{base}packs/{service}-{mask}.stoverride'
             assert target==expected and parse_qs(urlsplit(scheme).query)=={'url':[expected]}
             assert scheme.startswith('stash://install-override?url=')
-            assert (root/urlsplit(expected).path[6:]).exists()
+            assert (root/expected.removeprefix(base)).exists()
             count+=1
         page.click('#continue')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -68,8 +97,8 @@ with sync_playwright() as pw:
         page.click('#install .back')
         assert page.locator('#options select:has(option[value=on]:checked)').count()==size.bit_length()-1
         page.click('#features .back')
-    page.goto('https://install.example/test/install.html?url=https://ignored.example/#other')
-    target='https://install.example/test/SiriBridge.stoverride'
+    page.goto(base+'install.html?url=https://ignored.example/#other')
+    target=base+'SiriBridge.stoverride'
     direct=urlsplit(page.locator('#open').get_attribute('href'))
     assert (direct.scheme,direct.netloc)==('stash','install-override')
     assert parse_qs(direct.query)=={'url':[target]}

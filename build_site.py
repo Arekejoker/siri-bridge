@@ -1,5 +1,7 @@
 """Build a static installer. No user input, credentials, CDN or server code."""
+import argparse
 import json
+from clients import build_clients, site_root
 from shutil import copyfile
 
 import yaml
@@ -66,7 +68,8 @@ def preset(doc, service, label, selected):
     return yaml.safe_dump(header, allow_unicode=True, sort_keys=False, width=100000)
 
 
-def build_site(dest=DEST):
+def build_site(dest=DEST, base_url='https://install.example/test/'):
+    base = site_root(base_url)
     source = build()
     if not OUT.exists() or OUT.read_bytes() != source:
         raise SystemExit('Run python3 build.py first')
@@ -95,12 +98,17 @@ def build_site(dest=DEST):
         raise ValueError('Provider list mismatch')
     copyfile(OUT, dest / 'SiriBridge.stoverride')
     copyfile(ROOT / 'assets/aoman.jpg', dest / 'aoman.jpg')
-    for name in ('index.html', 'style.css', 'app.js', 'install.html', 'install.js'):
-        copyfile(ROOT / 'wizard' / name, dest / name)
-    info = dict(version=doc['version'], providers=catalog)
+    for path in (ROOT / 'wizard').iterdir():
+        if path.suffix in ('.html', '.js', '.css'):
+            copyfile(path, dest / path.name)
+    clients = build_clients(doc, dest, base)
+    info = dict(version=doc['version'], providers=catalog, clients=clients, base=base)
     (dest / 'catalog.js').write_text('const catalog = ' + json.dumps(info, ensure_ascii=False) + ';\n')
     print(f"Built {sum(1 << len(p['features']) for p in catalog.values())} presets in {dest}")
 
 
 if __name__ == '__main__':
-    build_site()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--base-url', default='https://install.example/test/',
+                        help='HTTPS directory hosting the client scripts. Default is for offline tests.')
+    build_site(base_url=parser.parse_args().base_url)

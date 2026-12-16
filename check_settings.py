@@ -84,7 +84,7 @@ with sync_playwright() as pw:
     page.wait_for_selector('#manage')
     page.on('dialog',lambda dialog:dialog.accept())
     page.click('#reset')
-    page.get_by_text('已恢复 Stash 参数。').wait_for()
+    page.get_by_text('已恢复默认选项。').wait_for()
     assert page.input_value('select[name=imageRoute]')=='off'
     assert page.input_value('select[name=chatRoute]')==opts['chatRoute']
     page.click('#delete')

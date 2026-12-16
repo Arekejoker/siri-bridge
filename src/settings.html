@@ -28,7 +28,7 @@ label{font-weight:550;display:block;margin-top:10px}
 h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--line);font-size:12px;border-radius:30px;padding:5px 11px;color:var(--muted)}
 </style>
 <main>
-<header><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div><span id="tag">Stash</span></header>
+<header><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div><span id="tag">本机</span></header>
 <p id="message" role="status">正在读取本机设置…</p>
 <div id="panel" hidden>
 <section>
@@ -36,7 +36,7 @@ h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--
 <p>下方每项功能可单独选择模型。</p>
 <div class="flex"><h2 id="name">API 密钥</h2><span id="badge"></span></div>
 <div id="privacy">
-<p><strong>本机设置</strong> · 密钥保存在这台设备的 Stash 脚本存储中，不上传给插件作者或下载站。</p>
+<p><strong>本机设置</strong> · 密钥保存在当前代理客户端的脚本存储中，不上传给插件作者或下载站。</p>
 <p>刷新模型或调用 API 时，插件会把密钥发给对应的模型服务商用于验证。</p>
 <details><summary>密钥如何保存？</summary>
 <p>密钥以明文保存在本机，未使用系统钥匙串。其他能访问脚本存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p>
@@ -67,9 +67,9 @@ h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--
 <h2>功能与模型</h2>
 <p>选模型即开启，选「关闭」就停用。跟随默认模型的功能会随对话设置一起变更。</p>
 <div id="controls"></div>
-<p>保存后下次请求生效。修改 Stash 中某项参数会取代这里对该项的选择。</p>
+<p>保存后下次请求生效。使用 Stash 时，修改覆写参数会取代这里对该项的选择。</p>
 <button id="choose" class="action">保存模型选择</button>
-<button id="reset">恢复 Stash 参数</button>
+<button id="reset">恢复默认选项</button>
 </section>
 <div id="notes"><b>试一句「让千问测试插件」</b>
 <p>查看校验码不调用模型。再说「让千问测试模型」可验证权限，可能产生费用。</p>
@@ -183,10 +183,10 @@ async function call(action,data={}) {
     render(state,['choose','reset'].includes(action)?null:draft);
     if(action==='saveKey' && state.config) return notify(state.config.model?
       '接口已保存。请在下方选择自定义模型并保存。':'接口已保存。请刷新模型，在下方选型号并保存。');
-    notify(({reset:'已恢复 Stash 参数。',load:'',saveKey:'密钥已保存。可点「刷新模型」核对列表。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'列表已更新。请选择型号后保存。'})[action]);
+    notify(({reset:'已恢复默认选项。',load:'',saveKey:'密钥已保存。可点「刷新模型」核对列表。',choose:'模型选择已保存。',remove:'本机密钥已移除。',refresh:'列表已更新。请选择型号后保存。'})[action]);
   } catch {
     el('service').value=current?.id || '';
-    notify('无法读取本机设置。检查 Stash 连接和覆写版本后重新打开此页。',true);
+    notify('无法读取本机设置。检查代理连接和插件版本后重新打开此页。',true);
   } finally {
     busy=false;
     document.querySelectorAll('button,select,input').forEach(x=>x.disabled=false);
@@ -216,7 +216,7 @@ el('saveKey').onclick=()=>{
   call('saveKey',{key});
 };
 el('choose').onclick=()=>call('choose',{values:choices()});
-el('reset').onclick=()=>{if(confirm('恢复本覆写的 Stash 参数？密钥会保留。'))call('reset')};
+el('reset').onclick=()=>{if(confirm('恢复本机页面的默认选项？密钥会保留。'))call('reset')};
 el('refresh').onclick=()=>call('refresh');
 window.addEventListener('pagehide',()=>{el('key').value=''});
 call('load');
