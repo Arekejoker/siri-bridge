@@ -46,7 +46,7 @@ def preset(doc, service, label, selected):
             else:
                 default = next(o['value'] for o in options if '/' in o['value'])
         visible[k] = dict(spec, default=default, options=options)
-    settings = {k: v.get('default', '') for k, v in fields.items() if k not in visible}
+    settings = {k: v.get('default', '') for k, v in fields.items() if k not in visible and k != 'setupAddress'}
     settings.update(guided=True, guidedProvider=service, profile=service+'-'+str(sum(
         1 << i for i, f in enumerate(features) if f in selected)))
     args = json.dumps(settings, ensure_ascii=False, separators=(',', ':'))[:-1]
@@ -59,7 +59,7 @@ def preset(doc, service, label, selected):
         'openUrl': doc['openUrl'],
         'author': doc['author'], 'category': doc['category'], 'version': doc['version'],
         'arguments-version': 1,
-        'arguments': visible,
+        'arguments': {'setupAddress': fields['setupAddress'], **visible},
         'http': {**doc['http'], 'script': [
             {**item, 'argument': args} if 'argument' in item else item
             for item in doc['http']['script']]},

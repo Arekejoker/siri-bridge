@@ -56,13 +56,17 @@ def check_site(directory=DEST):
             assert obj['tiles'] == template['tiles']
             page = 'https://siribridge.invalid/'
             assert obj['openUrl'] == obj['homepage'] == obj['tiles'][0]['url'] == page
-            hint = obj['arguments']['chatRoute']['description']
-            assert page in obj['desc'] and page in hint.splitlines()
+            address = obj['arguments']['setupAddress']
+            assert address == template['arguments']['setupAddress']
+            hint = address['description']
+            assert address['type'] == 'input' and '长按复制' in address['title']
+            assert page in obj['desc'].splitlines() and address['default'] == page
             assert obj['tiles'][0]['title'] in hint and '首页' in hint
             selected = {f for i,f in enumerate(info['features']) if mask & (1 << i)}
             visible = [k for k in template['arguments'] if k=='chatRoute' or k[:-5] in allowed]
-            assert list(obj['arguments']) == visible
-            assert all(spec['type']=='select' and spec['options'] for spec in obj['arguments'].values())
+            assert list(obj['arguments']) == ['setupAddress', *visible]
+            fields = {k: obj['arguments'][k] for k in visible}
+            assert all(spec['type']=='select' and spec['options'] for spec in fields.values())
             arg = obj['http']['script'][0]['argument']
             assert obj['http']['script'][2]['argument']==arg
             assert re.findall(r'\$\{args\.(\w+)\|json\}', arg) == visible
@@ -71,7 +75,8 @@ def check_site(directory=DEST):
             assert not any(k.lower().endswith('key') for k in opts)
             assert opts['guided'] and opts['guidedProvider']==name and opts['profile']==f'{name}-{mask}'
             assert opts['chatRoute']==name+'/'+info['model']
-            for k, spec in obj['arguments'].items():
+            assert 'setupAddress' not in opts
+            for k, spec in fields.items():
                 values = [o['value'] for o in spec['options']]
                 assert spec['default'] in values and 'off' in values
                 assert all('/' not in v or v.startswith(name+'/') for v in values)
@@ -85,7 +90,7 @@ def check_site(directory=DEST):
     assert {p.name for p in (directory / 'packs').iterdir()} == files
     assert {p.name for p in directory.iterdir()} == {'packs','aoman.jpg','catalog.js','index.html',
                                                      'style.css','app.js','install.html','install.js','SiriBridge.stoverride',
-                                                     'clients','clients.js','stash.html'}
+                                                     'clients','clients.js','stash.html','address.css','address.js'}
     print(f'Validated {len(files)} keyless presets')
 
 

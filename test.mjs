@@ -9,7 +9,7 @@ const cfg = JSON.parse(execFileSync('python3',['-c',
 ],{cwd:new URL('.',import.meta.url)}));
 const [main,picture] = cfg.http.script;
 const scripts = Object.fromEntries(Object.entries(cfg['script-providers']).map(([name,{payload}])=>[name,new vm.Script(payload)]));
-const defaults = Object.fromEntries(Object.entries(cfg.arguments).map(([k,v])=>[k,v.default??'']));
+const defaults = Object.fromEntries(Object.entries(cfg.arguments).filter(([k])=>k!=='setupAddress').map(([k,v])=>[k,v.default??'']));
 const chat={openai:defaults.chatRoute,deepseek:'deepseek/deepseek-flash',claude:'claude/claude-sonnet-5-5',gemini:'gemini/gemini-3.8-flash'};
 const art={openai:'openai/gpt-image-2.5-flare',gemini:'gemini/gemini-3.1-flash-image'};
 const user = content => ({type:'message',message:{role:'user',content}});
@@ -714,8 +714,8 @@ function settingsDevice(options={},template=local.argument) {
   return {...device,settings,requests};
 }
 test('native model parameters are dropdowns and the local settings page masks input',()=>{
-  assert.deepEqual(Object.keys(cfg.arguments),['chatRoute','composeRoute','visionRoute','pdfRoute','imageRoute','webRoute','memoryRoute','showSource','style','rates']);
-  for(const k of Object.keys(cfg.arguments).slice(0,7)) {
+  assert.deepEqual(Object.keys(defaults),['chatRoute','composeRoute','visionRoute','pdfRoute','imageRoute','webRoute','memoryRoute','showSource','style','rates']);
+  for(const k of Object.keys(defaults).slice(0,7)) {
     const f=cfg.arguments[k];
     assert.equal(f.type,'select');
     assert(f.options.length>=2 && f.options.some(o=>o.value===f.default));
@@ -879,10 +879,15 @@ test('native help, missing-key prompt and tile before and after refresh point to
   assert.equal(cfg.openUrl,page);
   assert.equal(cfg.homepage,page);
   const first=Object.values(cfg.arguments)[0];
-  assert(first.description.split('\n').includes(page));
+  assert.equal(first,cfg.arguments.setupAddress);
+  assert.equal(first.type,'input');
+  assert.equal(first.default,page);
+  assert.match(first.title,/长按复制/);
+  assert(!main.argument.includes('setupAddress') && !local.argument.includes('setupAddress'));
+  assert(cfg.desc.split('\n').includes(page));
   assert(first.description.includes(cfg.tiles[0].title));
   for(const text of [cfg.desc,first.description]) {
-    assert(text.includes(page) && text.includes('API Key') && text.includes('不上传给作者'));
+    assert(text.includes('API Key') && text.includes('不上传给作者'));
   }
   const {run}=phone();
   const missing=run({options:{key:''}});

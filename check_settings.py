@@ -9,7 +9,7 @@ import yaml
 root = Path(__file__).resolve().parent
 package = yaml.safe_load((root / 'dist/SiriBridge.stoverride').read_bytes())
 settings = package['script-providers']['SiriBridgeSettings']['payload']
-opts = {k: v.get('default', '') for k, v in package['arguments'].items()}
+opts = {k: v.get('default', '') for k, v in package['arguments'].items() if k != 'setupAddress'}
 harness = """
 const fs=require('fs'),vm=require('vm');
 const {settings,request,db,opts}=JSON.parse(fs.readFileSync(0,'utf8'));
@@ -58,6 +58,10 @@ with sync_playwright() as pw:
     assert '明文' in privacy.inner_text()
     privacy.locator('summary').click()
     page.fill('#key','sk-demo-only')
+    page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText: async s=>window.copied=s}})")
+    page.click('.sb-address button')
+    assert page.evaluate('window.copied') == 'https://siribridge.invalid/'
+    assert page.input_value('#key') == 'sk-demo-only'
     page.click('#saveKey')
     page.wait_for_selector('#manage')
     assert page.is_visible('#privacy')

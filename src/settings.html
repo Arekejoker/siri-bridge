@@ -26,9 +26,11 @@ label{font-weight:550;display:block;margin-top:10px}
 #badge{font-size:13px;color:var(--green)}#notes{padding:0 4px}
 #message:not(:empty){background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--line);position:sticky;top:4px;color:var(--accent);z-index:2}#message.error:not(:empty){color:var(--red)}
 h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--line);font-size:12px;border-radius:30px;padding:5px 11px;color:var(--muted)}
+__ADDRESS_CSS__
 </style>
 <main>
 <header><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div><span id="tag">本机</span></header>
+<div data-local-address></div>
 <p id="message" role="status">正在读取本机设置…</p>
 <div id="panel" hidden>
 <section>
@@ -78,6 +80,7 @@ h2{font-size:17px;margin:0}#models{padding-top:10px}#tag{border:1px solid var(--
 </main>
 <script>
 'use strict';
+__ADDRESS_JS__
 const el=id=>document.getElementById(id);
 let current,busy=false;
 function notify(text,bad=false) {

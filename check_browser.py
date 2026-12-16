@@ -19,7 +19,28 @@ with sync_playwright() as pw:
             return route.abort()
         route.fulfill(path=root/(u.path[len(urlsplit(base).path):] or 'index.html'))
     page.route('**/*', handle)
+    def check_address(scope, denied=False):
+        card = page.locator(scope+' .sb-address')
+        address = card.locator('.sb-url')
+        url = 'https://siribridge.invalid/'
+        assert address.inner_text() == url
+        assert address.evaluate('el=>el.scrollWidth<=el.clientWidth && el.offsetHeight<=parseFloat(getComputedStyle(el).lineHeight)+1')
+        assert card.locator('.local').get_attribute('href') == url
+        page.evaluate('''denied=>{
+          window.copied=null;
+          Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+            writeText:async s=>{if(denied)throw Error('denied'); window.copied=s}
+          }});
+        }''', denied)
+        card.locator('button').tap()
+        if denied:
+            assert page.evaluate('getSelection().toString()') == url
+            assert '长按' in card.locator('[role=status]').inner_text()
+        else:
+            assert page.evaluate('window.copied') == url
+            assert '已复制' in card.locator('button').inner_text()
     page.goto(base+'?url=ignored')
+    check_address('#picker')
     assert page.locator('#choices button').count()==5
     assert not page.locator('input,textarea').count()
     for client,prefix in [('shadowrocket','shadowrocket://install?module='),('surge','surge:///install-module?url='),
@@ -28,6 +49,7 @@ with sync_playwright() as pw:
         page.click('[data-client="'+client+'"]')
         assert page.is_visible('#launch') and not page.is_visible('#wrongHost')
         assert page.locator('#package .local:not(#simple)').get_attribute('href')=='https://siribridge.invalid/'
+        check_address('#package')
         assert page.locator('#simple').is_visible()==(client=='stash')
         assert page.locator('#scriptsHint').is_visible()==(client!='stash')
         scheme=page.locator('#launch').get_attribute('href')
@@ -58,6 +80,7 @@ with sync_playwright() as pw:
     check_width()
     page.click('#continue')
     check_width()
+    check_address('#install', denied=True)
     page.evaluate("Object.defineProperty(navigator, 'clipboard', {value:{writeText: async s=>window.copyForTest=s}})")
     page.click('#copy')
     assert page.evaluate('window.copyForTest')==base+'packs/openai-0.stoverride'
@@ -105,6 +128,8 @@ with sync_playwright() as pw:
     assert page.locator('.local').get_attribute('href')=='https://siribridge.invalid/'
     assert page.locator('#open').is_visible() and page.locator('.local').is_visible()
     assert not page.locator('input,textarea').count()
+    check_address('article')
+    check_address('article', denied=True)
     page.click('summary')
     assert page.locator('#address').inner_text()==target
     check_width()

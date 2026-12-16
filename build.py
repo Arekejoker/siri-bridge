@@ -49,11 +49,13 @@ def build():
     # Only the native parameter sheet needs directions to the local page.
     models = {k: v for k, v in fields.items() if k.endswith('Route')}
     metadata['homepage'] = metadata['openUrl']
-    fields['chatRoute'] = dict(fields['chatRoute'], description=(
-        "启用后点首页「SiriBridge · 配置 API Key ↗」卡片，或用 Safari 打开\n"
-        f"{metadata['openUrl']}\n"
-        "密钥保存在本机，不上传给作者。"
-    ))
+    # Display only. Never interpolate an editable address into script arguments.
+    metadata['arguments'] = {
+        'setupAddress': dict(type='input', title='本机设置网址 · 长按复制',
+                             default=metadata['openUrl'],
+                             description='仅供复制，勿填密钥。启用后用 Safari 打开，或点首页「SiriBridge · 配置 API Key ↗」卡片。密钥保存在本机，不上传给作者。'),
+        **fields,
+    }
     form = yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True, width=500).strip()
     pairs = ['"' + name + '":${args.' + name + '|json}' for name in fields]
     rules = source('rules.yaml').replace('__ARGS__', "'{" + ','.join(pairs) + "}'")
@@ -65,7 +67,11 @@ def build():
         code = code.replace('__DEFAULTS__', json.dumps(defaults))
         if name == 'SiriBridgeSettings':
             code = code.replace('__MODELS__', json.dumps(models, ensure_ascii=False))
-            code = code.replace('__PAGE__', json.dumps(source('settings.html'), ensure_ascii=False))
+            html = source('settings.html')
+            for ext in ('css', 'js'):
+                asset = (ROOT / 'wizard' / ('address.' + ext)).read_text(encoding='utf-8')
+                html = html.replace('__ADDRESS_' + ext.upper() + '__', asset)
+            code = code.replace('__PAGE__', json.dumps(html, ensure_ascii=False))
         if name == 'SiriBridgePicture':
             avatar = (ROOT / 'assets/aoman.jpg').read_bytes()
             code = code.replace('__AUTHOR_JPG__', base64.b64encode(avatar).decode('ascii'))

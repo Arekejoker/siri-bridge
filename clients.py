@@ -74,7 +74,7 @@ def manifest(doc, client, urls):
 def build_clients(doc, dest, base):
     folder = dest / 'clients'
     folder.mkdir(exist_ok=True)
-    defaults = {k:v.get('default','') for k,v in doc['arguments'].items()}
+    defaults = {k:v.get('default','') for k,v in doc['arguments'].items() if k != 'setupAddress'}
     result = {}
     scripts = {}
     for client, (name, filename) in CLIENTS.items():
