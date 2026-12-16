@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <title>SiriBridge · 完整版</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="install.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="avatar"><img src="aoman.jpg" width="1344" height="768" alt=""></div>
+    <div><strong>SiriBridge</strong><small>傲慢 · Stash 完整版</small></div>
+    <span id="version"></span>
+  </header>
+  <article>
+    <h1>在 iPhone 上安装 SiriBridge</h1>
+    <p>先停用旧版 Siri 覆写。导入后启用新版，保持 Stash 已连接。</p>
+    <a id="open" class="primary" href="SiriBridge.stoverride">用 Stash 导入完整版 ↗</a>
+    <a class="local" href="https://siribridge.invalid/" rel="noreferrer" target="_blank">已启用？配置 API Key ↗</a>
+    <p class="note">密钥在手机上的 Stash 中保存。刷新列表和调用模型时会发给所选服务商。遇到证书警告请停止。</p>
+    <div class="check">
+      <b>「让千问测试插件」</b>
+      <p>看到版本号和校验码就说明插件已运行。这个测试不调用模型。</p>
+    </div>
+    <details>
+      <summary>没有跳转？</summary>
+      <p>请在 Safari 打开本页，或<a id="download" href="SiriBridge.stoverride" download>下载覆写文件</a>后用 Stash 打开。</p>
+      <p id="manual" hidden>也可以长按复制下方地址，在 Stash 的「覆写 → ＋」中从 URL 下载。</p>
+      <code id="address" hidden></code>
+    </details>
+  </article>
+  <footer>
+    <a href="index.html">按服务商安装简明版 →</a>
+    <small>需要 Stash 5.0+ 和可用的 Siri 千问扩展。覆写会在本机解密匹配的扩展请求。API 由服务商计费。</small>
+  </footer>
+</main>
+</body>
+</html>

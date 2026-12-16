@@ -72,7 +72,7 @@ def check_site(directory=DEST):
                     assert value == ('last4' if f=='memory' else 'inherit')
     assert {p.name for p in (directory / 'packs').iterdir()} == files
     assert {p.name for p in directory.iterdir()} == {'packs','aoman.jpg','catalog.js','index.html',
-                                                     'style.css','app.js','SiriBridge.stoverride'}
+                                                     'style.css','app.js','install.html','install.js','SiriBridge.stoverride'}
     print(f'Validated {len(files)} keyless presets')
 
 

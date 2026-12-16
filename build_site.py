@@ -95,7 +95,7 @@ def build_site(dest=DEST):
         raise ValueError('Provider list mismatch')
     copyfile(OUT, dest / 'SiriBridge.stoverride')
     copyfile(ROOT / 'assets/aoman.jpg', dest / 'aoman.jpg')
-    for name in ('index.html', 'style.css', 'app.js'):
+    for name in ('index.html', 'style.css', 'app.js', 'install.html', 'install.js'):
         copyfile(ROOT / 'wizard' / name, dest / name)
     info = dict(version=doc['version'], providers=catalog)
     (dest / 'catalog.js').write_text('const catalog = ' + json.dumps(info, ensure_ascii=False) + ';\n')

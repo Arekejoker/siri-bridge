@@ -120,7 +120,7 @@ python3 build_site.py
 python3 test_site.py
 ```
 
-安装向导源码位于 `wizard/`。构建后只将 `out/install/` 整个目录放到可信 HTTPS 静态站点，保留子目录和文件名。打开带尾斜杠的目录地址或 `index.html`。网页根据所在地址生成[导入远程覆写链接](https://stash.wiki/faq/url-schema)。浏览器无需上传密钥或运行本地服务。可选的 `python3 check_browser.py` 与 `python3 check_settings.py` 需要已安装 Playwright 和 Chromium，通过本地模拟 HTTPS 路由检查移动端流程。
+安装向导源码位于 `wizard/`。构建后只将 `out/install/` 整个目录放到可信 HTTPS 静态站点，保留子目录和文件名。打开 `install.html` 可直接导入完整版并进入本机设置。打开带尾斜杠的目录地址或 `index.html` 可选择简明版。网页根据所在地址生成[导入远程覆写链接](https://stash.wiki/faq/url-schema)。浏览器无需上传密钥或运行本地服务。可选的 `python3 check_browser.py` 与 `python3 check_settings.py` 需要已安装 Playwright 和 Chromium，通过本地模拟 HTTPS 路由检查移动端流程。
 
 编辑 `src/` 后重新构建，提交时同时更新 `dist/`。安装包完全内嵌，运行时无需从代码仓库加载脚本。
 

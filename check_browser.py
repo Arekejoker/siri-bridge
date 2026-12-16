@@ -68,6 +68,17 @@ with sync_playwright() as pw:
         page.click('#install .back')
         assert page.locator('#options select:has(option[value=on]:checked)').count()==size.bit_length()-1
         page.click('#features .back')
+    page.goto('https://install.example/test/install.html?url=https://ignored.example/#other')
+    target='https://install.example/test/SiriBridge.stoverride'
+    direct=urlsplit(page.locator('#open').get_attribute('href'))
+    assert (direct.scheme,direct.netloc)==('stash','install-override')
+    assert parse_qs(direct.query)=={'url':[target]}
+    assert page.locator('.local').get_attribute('href')=='https://siribridge.invalid/'
+    assert page.locator('#open').is_visible() and page.locator('.local').is_visible()
+    assert not page.locator('input,textarea').count()
+    page.click('summary')
+    assert page.locator('#address').inner_text()==target
+    check_width()
     assert not errors,errors
     print(count,'browser selections passed')
     browser.close()
