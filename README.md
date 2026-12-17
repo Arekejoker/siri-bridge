@@ -6,7 +6,7 @@
 
 给国行 iPhone 的千问扩展加一个模型选择器。可以用 DeepSeek 做日常问答、Claude 写稿、Gemini 看图，也可以只填一个 OpenAI Key。
 
-[下载 Stash 完整版](https://raw.githubusercontent.com/Arekejoker/siri-bridge-stash/main/dist/SiriBridge.stoverride) · [Agent Skill](skills/siribridge-setup/SKILL.md) · [真机验收清单](docs/DEVICE_CHECK.md) · [数据与隐私](SECURITY.md) · [MIT 许可证](LICENSE)
+[下载 Stash 完整版](https://raw.githubusercontent.com/Arekejoker/siri-bridge/main/dist/SiriBridge.stoverride) · [Agent Skill](skills/siribridge-setup/SKILL.md) · [真机验收清单](docs/DEVICE_CHECK.md) · [数据与隐私](SECURITY.md) · [MIT 许可证](LICENSE)
 
 **0.1.0-beta.12** 面向已经能在 Siri 里使用千问的个人设备。项目独立开发，未获 Apple 或模型服务商背书。插件在本机处理匹配的千问扩展请求，系统界面仍会显示「千问」。它不会修改 iOS，也不接管闹钟、电话等 Siri 系统功能。
 
@@ -19,7 +19,7 @@
 1. 在 Stash 打开「覆写 → ＋ → 从 URL 下载」，复制下方地址。这个地址跟随 main 分支更新，导入或更新前请核对内容。
 
    ```text
-   https://raw.githubusercontent.com/Arekejoker/siri-bridge-stash/main/dist/SiriBridge.stoverride
+   https://raw.githubusercontent.com/Arekejoker/siri-bridge/main/dist/SiriBridge.stoverride
    ```
 
 2. 启用 SiriBridge，确认 Stash 已连接，覆写、脚本和 MitM 已开启。仅使用自己在本机生成并信任的证书。
