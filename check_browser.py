@@ -39,7 +39,32 @@ with sync_playwright() as pw:
         else:
             assert page.evaluate('window.copied') == url
             assert '已复制' in card.locator('button').inner_text()
+    def check_guide(client='', denied=False):
+        card=page.locator('#agentGuide')
+        page.evaluate("""denied=>{
+          window.agentCopy=null;
+          Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+            writeText:async text=>{if(denied)throw Error('denied'); window.agentCopy=text}
+          }});
+        }""",denied)
+        assert card.locator('[download]').evaluate('a=>a.href')==base+'siribridge-setup.zip'
+        card.locator('button').tap()
+        text=card.locator('pre').text_content()
+        prefix='我正在看 SiriBridge '+catalog['version']+' 安装页。'
+        if client:
+            prefix+='我选择了 '+client+'。'
+        assert text==prefix+'\n\n'+catalog['guide']
+        assert base not in text and 'ignored' not in text
+        if denied:
+            assert page.evaluate('window.agentCopy') is None
+            assert page.evaluate('getSelection().toString()')==text
+            assert card.locator('pre').is_visible()
+        else:
+            assert page.evaluate('window.agentCopy')==text
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
     page.goto(base+'?url=ignored')
+    check_guide()
     def stage(number):
         assert page.locator('#progress li').count()==5
         assert page.locator('#progress li:nth-child('+str(number)+')[aria-current=step]').count()==1
@@ -72,6 +97,7 @@ with sync_playwright() as pw:
         assert page.locator('#package .local:not(#simple)').get_attribute('href')=='https://siribridge.invalid/'
         stage(2)
         check_address('#package')
+        check_guide('Stash 完整版' if client=='stash' else catalog['clients'][client]['name'])
         assert page.locator('#simple').is_visible()==(client=='stash')
         assert page.locator('#scriptsHint').is_visible()==(client!='stash')
         scheme=page.locator('#launch').get_attribute('href')
@@ -91,6 +117,7 @@ with sync_playwright() as pw:
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.click('#back')
         stage(1)
+    check_guide()
     page.click('[data-client=stash]')
     page.click('#simple')
     page.wait_for_selector('#wizard')
@@ -120,6 +147,7 @@ with sync_playwright() as pw:
     page.click('#features .back')
     page.set_viewport_size({'width':320,'height':700})
     page.emulate_media(color_scheme='dark')
+    check_guide('Stash 简明版',denied=True)
     count=0
     for service,size in [('openai',64),('claude',16),('gemini',32),('deepseek',8),('custom',4)]:
         page.select_option('#service',service)
@@ -161,6 +189,7 @@ with sync_playwright() as pw:
     check_stash_return('#open')
     check_address('article')
     check_address('article', denied=True)
+    check_guide('Stash 完整版')
     page.click('summary')
     assert page.locator('#address').inner_text()==target
     check_width()

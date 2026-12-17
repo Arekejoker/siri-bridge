@@ -1,4 +1,5 @@
 """Validate every preset, including packages that are never used in the UI smoke test."""
+from zipfile import ZipFile
 import json
 import re
 import yaml
@@ -23,7 +24,28 @@ def check_site(directory=DEST):
     assert (directory / 'aoman.jpg').read_bytes() == (ROOT / 'assets/aoman.jpg').read_bytes()
     for path in (ROOT / 'wizard').iterdir():
         assert path.read_bytes() == (directory / path.name).read_bytes()
+    # The archive must be installable offline without including hosting config,
+    # build logs or any other workspace files.
+    skill = ROOT / 'skills' / 'siribridge-setup'
+    with ZipFile(directory / 'siribridge-setup.zip') as archive:
+        expected = {
+            'SKILL.md': (skill / 'SKILL.md').read_bytes(),
+            'agents/openai.yaml': (skill / 'agents/openai.yaml').read_bytes(),
+            'assets/SiriBridge.stoverride': base,
+            'LICENSE': (ROOT / 'LICENSE').read_bytes(),
+        }
+        assert sorted(archive.namelist()) == sorted('siribridge-setup/'+name for name in expected)
+        for name, data in expected.items():
+            assert archive.read('siribridge-setup/'+name) == data
+        meta = yaml.safe_load(expected['SKILL.md'].decode().split('---', 2)[1])
+        assert meta['name'] == skill.name and meta['description']
+        ui = yaml.safe_load(expected['agents/openai.yaml'])['interface']
+        assert '$'+skill.name in ui['default_prompt']
+        assert catalog['guide'] and expected['SKILL.md'].decode().strip().endswith(catalog['guide'])
+        assert catalog['base'] not in catalog['guide']
     template = yaml.safe_load(base)
+    assert template['openUrl'] in catalog['guide']
+    assert all(client['name'] in catalog['guide'] for client in catalog['clients'].values())
     assert catalog['version'] == template['version']
     assert set(catalog['providers']) == set(PROVIDERS)
     marker = b'\nscript-providers:\n'
@@ -90,7 +112,7 @@ def check_site(directory=DEST):
     assert {p.name for p in (directory / 'packs').iterdir()} == files
     assert {p.name for p in directory.iterdir()} == {'packs','aoman.jpg','catalog.js','index.html',
                                                      'style.css','app.js','install.html','install.js','SiriBridge.stoverride',
-                                                     'clients','clients.js','stash.html','address.css','address.js','progress.css','progress.js','stash-help.js'}
+                                                     'clients','clients.js','guide.js','siribridge-setup.zip','stash.html','address.css','address.js','progress.css','progress.js','stash-help.js'}
     print(f'Validated {len(files)} keyless presets')
 
 

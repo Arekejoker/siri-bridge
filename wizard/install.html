@@ -15,6 +15,7 @@
   <script defer src="stash-help.js"></script>
   <script defer src="catalog.js"></script>
   <script defer src="install.js"></script>
+  <script defer src="guide.js"></script>
 </head>
 <body>
 <main>
@@ -26,7 +27,7 @@
   <ol id="progress" aria-label="设置进度" hidden></ol>
   <article>
     <h1>在 iPhone 上安装 SiriBridge</h1>
-    <p>先停用旧版 Siri 覆写。导入后回到此页填写 API Key。</p>
+    <p>先停用旧版 Siri 覆写。导入后去本机设置填写 API Key。</p>
     <a id="open" class="primary" href="SiriBridge.stoverride">用 Stash 导入完整版 ↗</a>
     <div id="stashHelp"></div>
     <a class="local" href="https://siribridge.invalid/" rel="noreferrer" target="_blank">已启用？配置 API Key ↗</a>
@@ -42,6 +43,7 @@
       <code id="address" hidden></code>
     </details>
   </article>
+  <aside id="agentGuide" data-client="Stash 完整版" hidden></aside>
   <footer>
     <a href="stash.html">按服务商安装简明版 →</a>
     <small>需要 Stash 5.0+ 和可用的 Siri 千问扩展。覆写会在本机解密匹配的扩展请求。API 由服务商计费。</small>

@@ -68,3 +68,10 @@ footer details:last-of-type{margin-bottom:8px}footer details[open]{padding-botto
 #stashHelp:not([hidden]) + .sb-address .local{background:var(--primary);border-color:transparent;color:white}
 #stashHelp:not([hidden]) + .sb-address button{color:var(--accent);background:transparent;border-color:var(--rule)}
 #alternatives{margin-top:16px;border-top:1px solid var(--rule);padding-top:6px}
+#agentGuide{margin-top:18px;background:var(--paper);padding:18px;border:1px solid var(--rule);border-radius:20px}
+#agentGuide h2{margin-bottom:6px}
+#agentGuide p{margin-bottom:10px}
+#agentGuide button{width:100%;background:var(--halo);color:var(--accent)}
+#agentGuide [role=status]:not(:empty){margin-top:8px;color:var(--accent)}
+#agentGuide details+details{border-top:1px solid var(--rule)}
+#agentGuide pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:13rem;user-select:all;-webkit-user-select:all;font-family:inherit;font-size:14px;line-height:1.6;background:var(--base);border-radius:10px;padding:12px}

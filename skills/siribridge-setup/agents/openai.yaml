@@ -1,0 +1,4 @@
+interface:
+  display_name: "SiriBridge 安装助手"
+  short_description: "逐步配置国行 iPhone 千问扩展，验证模型调用并排查接入问题"
+  default_prompt: "使用 $siribridge-setup 带我在 iPhone 上配置 SiriBridge，每次只给一步，等我回复结果。"

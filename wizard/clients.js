@@ -19,10 +19,11 @@ const tips = {
 function selectClient(id) {
   const {name,file}=clients[id];
   const stash=id==='stash';
+  element('agentGuide').dataset.client=stash?'Stash 完整版':name;
   const url=new URL(file,location.href).href;
   const ok=location.protocol==='https:' && (stash || new URL('.', location.href).href===catalog.base);
   element('clientTitle').textContent=name+(stash?' · 覆写':id==='shadowrocket'?' · 模块':' · '+tips[id][0]);
-  element('intro').textContent=stash?'适用 Stash 5.0+。先停用旧版覆写，导入后回到此页填写 API Key。':
+  element('intro').textContent=stash?'适用 Stash 5.0+。先停用旧版覆写，导入后去本机设置填写 API Key。':
     '测试版 · 安装时需从本站下载脚本。请保持下载地址可访问，等脚本加载完再测试。'+
     (id==='quantumult'?' 请先验证文字回复和图片显示，确认前暂缓付费绘图。':'');
   element('stashHelp').hidden=element('stashChecks').hidden=!stash;
@@ -55,6 +56,7 @@ for (const id of ['shadowrocket','surge','loon','quantumult','stash']) {
 }
 showProgress(1);
 element('back').onclick=()=>{
+  element('agentGuide').dataset.client='';
   showProgress(1);
   element('package').hidden=true;
   element('picker').hidden=false;

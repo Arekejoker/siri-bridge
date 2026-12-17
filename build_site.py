@@ -3,6 +3,7 @@ import argparse
 import json
 from clients import build_clients, site_root
 from shutil import copyfile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import yaml
 
@@ -65,6 +66,25 @@ def preset(doc, service, label, selected):
     return yaml.safe_dump(header, allow_unicode=True, sort_keys=False, width=100000)
 
 
+def build_guide(dest, override):
+    """Ship only reviewed public files. Keep private hosting URLs out of the guide."""
+    skill = ROOT / 'skills' / 'siribridge-setup'
+    text = (skill / 'SKILL.md').read_text(encoding='utf-8')
+    _, marker, prompt = text.partition('\n## 逐步引导\n')
+    if not marker or not prompt.strip():
+        raise ValueError('Missing SiriBridge setup guide')
+    files = {
+        'SKILL.md': text.encode(),
+        'agents/openai.yaml': (skill / 'agents/openai.yaml').read_bytes(),
+        'assets/SiriBridge.stoverride': override,
+        'LICENSE': (ROOT / 'LICENSE').read_bytes(),
+    }
+    with ZipFile(dest / 'siribridge-setup.zip', 'w') as archive:
+        for name, data in files.items():
+            archive.writestr(ZipInfo('siribridge-setup/' + name), data, compress_type=ZIP_DEFLATED)
+    return prompt.strip()
+
+
 def build_site(dest=DEST, base_url='https://install.example/test/'):
     base = site_root(base_url)
     source = build()
@@ -99,7 +119,8 @@ def build_site(dest=DEST, base_url='https://install.example/test/'):
         if path.suffix in ('.html', '.js', '.css'):
             copyfile(path, dest / path.name)
     clients = build_clients(doc, dest, base)
-    info = dict(version=doc['version'], providers=catalog, clients=clients, base=base)
+    info = dict(version=doc['version'], providers=catalog, clients=clients, base=base,
+                guide=build_guide(dest, source))
     (dest / 'catalog.js').write_text('const catalog = ' + json.dumps(info, ensure_ascii=False) + ';\n')
     print(f"Built {sum(1 << len(p['features']) for p in catalog.values())} presets in {dest}")
 

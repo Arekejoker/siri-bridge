@@ -15,6 +15,7 @@
   <script defer src="stash-help.js"></script>
   <script defer src="catalog.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="guide.js"></script>
 </head>
 <body>
 <main>
@@ -60,7 +61,7 @@
         <div class="pair"><b id="selected"></b><span id="chosenModel"></span></div>
         <div class="pair"><span id="enabled"></span></div>
       </div>
-      <p class="note">先停用旧版 Siri 覆写。导入后回到此页填写 <b id="keyName"></b>。</p>
+      <p class="note">先停用旧版 Siri 覆写。导入后去本机设置填写 <b id="keyName"></b>。</p>
       <p class="note" id="consent"></p>
       <div class="actions"><button class="back">上一步</button><a id="open" class="primary">用 Stash 导入 ↗</a></div>
       <div id="stashHelp"></div>
@@ -82,6 +83,7 @@
       </div>
     </section>
   </article>
+  <aside id="agentGuide" data-client="Stash 简明版" hidden></aside>
   <footer>
     <a href="index.html">← 更换代理软件</a>
     <small>本页不收集密钥 · API 由服务商计费</small>

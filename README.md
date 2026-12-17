@@ -12,6 +12,18 @@
 
 当前版本已做离线模拟测试。各家 API 的实际可用性、不同 iOS 版本上的识图、写作和图片显示仍需真机验证。系统更新可能改变扩展行为。
 
+## 让 AI 每次带你做一步
+
+**不用安装 Skill**　打开安装向导，选择客户端，找到「让 AI 带我一步步装」，点「复制给 AI」。粘贴到你常用的 AI 对话框，补一句当前进度，例如「我用小火箭，已经看到校验码了，在哪里填 Key？」。也可展开预览手动复制。向导不会读取剪贴板或自动发送任何消息。
+
+**使用 Agent Skill**　从同一处展开「安装 Agent Skill」，下载并解压 `siribridge-setup.zip`，把整个 `siribridge-setup` 文件夹放入 Agent 的技能目录。也可直接从仓库加载 [skills/siribridge-setup](skills/siribridge-setup/SKILL.md)。新对话里可以这样问。
+
+> 用 siribridge-setup 带我把 Siri 接到 DeepSeek。我用 Stash，已经导入了，脚本列表显示 0。一次带我做一步，先不做付费测试。
+
+助手根据你回复的结果继续。比如上面的情况会先请你说「让千问测试插件」，确认手机能否显示版本和校验码。看到校验码说明插件已运行，不能证明 DeepSeek 已成功调用。
+
+安装 Skill 不会更改手机。Stash 用户可将压缩包中的 `assets/SiriBridge.stoverride` 传到自己的 iPhone，用 Stash 打开。其他客户端请回到可信安装页下载相应资源。API Key 只在 iPhone 本机设置页填写，切勿发给 AI。无需提供证书、订阅链接或完整日志。
+
 ## 选择代理软件
 
 在 iPhone Safari 打开安装页，选择正在使用的客户端，再点导入。未跳转时展开「没跳转？手动导入」，按提示复制对应资源地址。启用前停用其他 SiriBridge 版本，阅读[数据与隐私](SECURITY.md)。请只在自己管理的设备上使用。
@@ -147,6 +159,8 @@ python3 build_site.py
 python3 test_site.py
 node --test test_clients.mjs
 ```
+
+安装包构建时自动从 Skill 的「逐步引导」段生成可复制指引。生成的 `out/install/siribridge-setup.zip` 只打包技能说明、界面元数据、许可证与同一版本的无密钥 Stash 覆写。
 
 默认构建使用保留的示例地址，供本机测试。正式部署前请用实际 HTTPS 目录重新生成模块和插件，例如 `python3 build_site.py --base-url https://downloads.example.org/siribridge/v8/`。路径会写入安装包，请勿使用带凭证或令牌的地址。客户端只会在部署目录匹配时显示远程导入按钮。
 
