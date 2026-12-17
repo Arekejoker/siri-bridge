@@ -106,8 +106,9 @@ for (const [id,{file}] of Object.entries(catalog.clients)) {
     const bytes=new Uint8Array(qx?image.bodyBytes:image.body);
     assert.deepEqual([...bytes.slice(0,4)],[137,80,78,71]);
     assert.equal(calls.length,0);
-    assert((await settings({action:'refresh'})).updated);
-    assert(!(await settings({action:'choose',values:{chatRoute:'openai/'+answer.model}})).error);
+    const {updated,snapshot}=await settings({action:'refresh'});
+    assert(updated);
+    assert(!(await settings({action:'choose',snapshot,finish:true,values:{chatRoute:'openai/'+answer.model}})).error);
     assert.match((await ask('你好')).body,/offline answer/);
     assert(!(await settings({action:'remove'})).hasKey);
     assert.match((await ask('你好')).body,/API Key/);

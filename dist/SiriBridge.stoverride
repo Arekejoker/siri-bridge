@@ -28,7 +28,7 @@ desc: '填写 API Key → 启用覆写后，回 Stash 首页向下滚动，点�
 
   选服务商，粘贴密钥，点「保存并读取模型」。密钥保存在本机，不上传给作者。刷新和调用时会发送给对应服务商。API 单独计费。'
 openUrl: https://siribridge.invalid/
-version: 0.1.0-beta.12
+version: 0.1.0-beta.13
 author: 傲慢 · Aoman / 基于 baby (Yu9191) 的 siri-llm
 category: AI
 arguments-version: 1
@@ -455,6 +455,10 @@ script-providers:
       // Stash retains strings on disk. Only settings.js writes provider keys. Never save incoming credentials or attachments.
       const TTL = 600000;
       const SLOT = 'SiriBridge.v1.';
+      // Non-secret change stamps, never derived from credentials or prompts.
+      function changeStamp() {
+        return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+      }
       function save(slot, data) {
         try { return $persistentStore.write(data === null ? '' : JSON.stringify(data), SLOT + slot) === true; }
         catch { return false; }
@@ -534,6 +538,8 @@ script-providers:
         save('activity',[{provider,feature,model,result,at,ms,tokens},...recentActivity()].slice(0,8));
       }
       function clearRecords() {
+        // Invalidate callbacks before erasing their destinations.
+        if (!save('recordsVersion',changeStamp())) return false;
         return ['voice','pending','history','status','activity','usage','picture','data','sample']
           .map(k=>save(k,null)).every(Boolean);
       }
@@ -544,7 +550,15 @@ script-providers:
       }
       function totals() {
         const value=read('usage');
-        if (value?.day===today() && Array.isArray(value.rows)) return value;
+        if (value?.day===today() && Array.isArray(value.rows)) {
+          const index=accountIndex();
+          for (const row of value.rows) {
+            if (!row.slot || !knownAccount(row.slot)) continue;
+            const label=index[row.slot]?.label;
+            row.name=PROVIDERS[kindOf(row.slot)].name+(label?' · '+label:'');
+          }
+          return value;
+        }
         if (value) save('usage',null);
         return {day:today(),rows:[]};
       }
@@ -567,11 +581,12 @@ script-providers:
       }
       function track(route,feature,count,rates) {
         const value=totals();
-        let row=value.rows.find(r=>r.name===route.name);
+        let row=value.rows.find(r=>r.slot===route.slot);
         if (!row) {
-          row={name:route.name,calls:0,tokens:0,missing:0,images:0,priced:0,cost:0};
+          row={slot:route.slot,name:route.name,calls:0,tokens:0,missing:0,images:0,priced:0,cost:0};
           value.rows.push(row);
         }
+        row.name=route.name;
         row.calls++;
         if (count.total===undefined) row.missing++;
         else row.tokens+=count.total;
@@ -737,13 +752,21 @@ script-providers:
           ['chat','responses'].includes(account.api) ? account : null;
       }
       function accountKey(slot) {
-        return kindOf(slot)==='custom' ? customAccount(slot)?.key : read('credential.'+slot);
+        if (kindOf(slot)==='custom') return customAccount(slot)?.key;
+        const entry=read('credential.'+slot);
+        return typeof entry==='string' ? entry : entry?.key;
+      }
+      function accountRevision(slot) {
+        const entry=read('credential.'+slot);
+        // Beta 12 stored built-in keys as strings. Only unmodified legacy entries
+        // may use an old unversioned binding.
+        return typeof entry==='string' ? 'legacy' : entry?.revision ?? null;
       }
       function modelCatalog(slot) {
         if (!accountEnabled(slot) || !accountKey(slot)) return null;
         const list=read('models.'+slot);
         if (!Array.isArray(list?.chat) || !Array.isArray(list.image) ||
-            (kindOf(slot)==='custom' && list.revision!==customAccount(slot)?.revision)) return null;
+            (list.revision ?? 'legacy')!==accountRevision(slot)) return null;
         return list;
       }
       function listed(id,model,feature) {
@@ -755,17 +778,36 @@ script-providers:
         return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
       }
       function savedRoutes(opts) {
-        const slot=routeSlot(opts), saved=read(slot) || {};
+        const slot=routeSlot(opts), saved=read(slot);
+        if (!saved || typeof saved!=='object' || Array.isArray(saved)) return null;
         let changed=false;
         for (const field of Object.keys(saved)) {
+          if (field==='$version') continue;
           if (saved[field]?.base!==opts[field]) {
             delete saved[field];
             changed=true;
-          } else if (/^custom(?:~[a-z0-9]+)?\//.test(saved[field]?.value) &&
-              saved[field].revision!==customAccount(saved[field].value.split('/')[0])?.revision) {
-            // Do not send the previous account's requests to a new endpoint.
-            saved[field].value='off';
+          }
+        }
+        // Include preset values even when the previous UI omitted unchanged rows.
+        // Revocation is evaluated separately for EVERY profile, including dormant ones.
+        let lostChat=false;
+        for (const task of TASKS) {
+          const field=task+'Route', entry=saved[field];
+          const value=entry?.value ?? opts[field];
+          if (typeof value!=='string' || !value.includes('/')) continue;
+          const account=value.split('/')[0];
+          const current=accountRevision(account);
+          if (!entry && !current) continue;
+          if ((entry?.revision ?? 'legacy')!==current) {
+            saved[field]={base:opts[field],value:task==='chat'?'review':'off'};
+            if (task==='chat') lostChat=true;
             changed=true;
+          }
+        }
+        if (lostChat) {
+          for (const field of ['composeRoute','pdfRoute','visionRoute']) {
+            if ((saved[field]?.value ?? opts[field])==='inherit')
+              saved[field]={base:opts[field],value:'off'};
           }
         }
         if (changed) save(slot,saved);
@@ -774,10 +816,10 @@ script-providers:
       function resolveRoutes(base) {
         if (!base || typeof base.chatRoute!=='string') return null;
         const saved=savedRoutes(base);
-        const opts={...base};
+        const opts={...base,approved:!!saved};
         for (const task of TASKS) {
           const field=task+'Route';
-          opts[field]=saved[field]?.value ?? base[field];
+          opts[field]=saved?.[field]?.value ?? base[field];
           opts[task]=!!opts[field] && opts[field]!=='off';
         }
         opts.turns=({last1:1,last2:2,last4:4})[opts.memoryRoute];
@@ -800,7 +842,7 @@ script-providers:
         if (opts.guided && id!==opts.guidedProvider) return null;
         const label=accountIndex()[slot]?.label;
         const name=PROVIDERS[id].name+(label?' · '+label:'');
-        const common={id,slot,name,enabled,key:enabled ? accountKey(slot) || '' : ''};
+        const common={id,slot,name,enabled,revision:accountRevision(slot),key:enabled ? accountKey(slot) || '' : ''};
         if (id==='custom') {
           const account=customAccount(slot);
           return {...common,model:parts[0]==='@local'?'':parts.join('/'),
@@ -1119,7 +1161,10 @@ script-providers:
         if (typeof opts?.chat !== 'boolean') {
           return command ? answer('SiriBridge 未收到参数，请检查插件是否已正确启用。') : $done({});
         }
+        const setupNeeded='请在 https://siribridge.invalid/ 填写'+
+          (kindOf(opts.provider)==='custom'?'自定义接口和':'')+' API Key，选择模型并保存后再使用。未调用模型。';
         const target=direct && switchTarget(question);
+        if (!opts.approved && (target || command==='current' || command==='features' || probe)) return answer(setupNeeded);
         if (target && opts.guided) return answer('简明版固定使用一家服务商。更换请重新打开安装向导，或使用完整版。');
         if (target) return answer(switchChat(opts,target));
         const effective={...opts,provider:opts.guided ? opts.provider : voiceChoice(opts)};
@@ -1146,9 +1191,9 @@ script-providers:
           console.log('SiriBridge 本机测试 ' + code);
           const setup=opts.portable ? '用 Safari 打开 https://siribridge.invalid/ 填写 API Key。' :
             '回 Stash 首页向下滚动，点「SiriBridge · 配置 API Key ↗」卡片。也可用 Safari 打开 https://siribridge.invalid/ 。';
-          const details=selected ? (selected.key?'对话服务商为 '+selected.name+'，已填写密钥，尚未验证。':setup) :
+          const details=!opts.approved || opts.chatRoute==='review' ? setup : selected ? (selected.key?'对话服务商为 '+selected.name+'，已填写密钥，尚未验证。':setup) :
             opts.chat?'请检查默认对话模型。':'文字问答已关闭。';
-          return answer('SiriBridge 已在本机生效，未调用模型。版本 0.1.0-beta.12。本次校验码 '+code+'。'+details);
+          return answer('SiriBridge 已在本机生效，未调用模型。版本 0.1.0-beta.13。本次校验码 '+code+'。'+details);
         }
         function localIssue(reason) {
           save('status',{feature:'未调用模型',result:reason,at:Date.now()});
@@ -1162,6 +1207,7 @@ script-providers:
         if (isWriting && opts.compose !== true) return pass('写作已关闭');
         if ((isCamera || photo) && opts.vision !== true) return pass('识图已关闭');
         if (document && opts.pdf !== true) return pass('文档已关闭');
+        if (!opts.approved) return localIssue(setupNeeded);
         if (direct && drawingQuestion(question)) return answer(
           '未发起绘图。绘图按模型和图片规格单独计费，实际价格请查看服务商账单。');
         const confirmation=direct ? confirmCode(question) : null;
@@ -1184,6 +1230,7 @@ script-providers:
         if (direct && !drawing && !search && !opts.chat) return pass('文字问答已关闭');
         const feature = drawing ? 'image' : search ? 'web' : document ? 'pdf' : photo || isCamera ? 'vision' : isWriting ? 'compose' : 'chat';
         const route = selectRoute(feature==='chat' ? effective : opts,feature);
+        if (feature==='chat' && opts.chatRoute==='review') return localIssue(setupNeeded);
         if (!route) return localIssue(opts[feature+'Route']==='inherit' ?
           '默认对话模型不可用，请单独选择'+ROUTES[feature]+'模型。' : '请检查'+ROUTES[feature]+'模型选项。');
         if (document && photo) {
@@ -1196,6 +1243,7 @@ script-providers:
         const model = route.model;
         if (drawing && confirmation===null) return answer(queueDrawing(drawing,route));
         const channel = route.slot + (route.revision ? '/'+route.revision : '') + '/' + (isWriting ? 'compose' : isCamera ? 'camera' : 'siri');
+        const records=read('recordsVersion'), memoryVersion=read('memoryVersion');
         const keep = opts.memory === true && !drawing && !probe && !search;
         const prior = keep ? recall(session,channel,model).slice(-2*opts.turns) : [];
         const message = query || question || (document ? '请总结这份文档的主要结论。' : '请识别图中主体，简明说明重要细节。');
@@ -1219,6 +1267,9 @@ script-providers:
         }
         function handle(error,res,raw) {
           if (finished) return;
+          if (records!==read('recordsVersion')) return answer('已清除记录，本次回复已丢弃。');
+          if (accountRevision(route.slot)!==route.revision || !accountEnabled(route.slot) || accountKey(route.slot)!==route.key)
+            return answer('账户已变更，已忽略本次回复。');
           if (error) return fail('连接失败或超时，请先核对用量再重试。');
           const code = Number(res?.status ?? res?.statusCode);
           if (!(code >= 200 && code < 300)) return fail('HTTP ' + (code || 0) + '，' + (failureText[code] || '请检查服务状态。'));
@@ -1228,8 +1279,6 @@ script-providers:
             if (data?.error || ['failed','cancelled','queued','in_progress'].includes(data?.status)) {
               return fail('接口没有成功完成请求。');
             }
-            if (route.id==='custom' && customAccount(route.slot)?.revision!==route.revision) return fail('自定义配置已变更，已忽略本次回复。');
-            if (!accountEnabled(route.slot) || accountKey(route.slot)!==route.key) return fail('账户已变更，已忽略本次回复。');
             const details = responseDetails(route,data);
             if (route.id==='custom' && typeof details.text==='string' && details.text.includes(route.key))
               return fail('自定义服务返回了密钥，已隐藏回复。请更换密钥。');
@@ -1266,7 +1315,7 @@ script-providers:
             }
             const result = isWriting ? splitCompose(value) : {body:value};
             if (!result.body) return fail('未收到正文。');
-            const saved = !keep || remember(session,channel,model,prior,message,result.body,opts.turns);
+            const saved = !keep || read('memoryVersion')!==memoryVersion || remember(session,channel,model,prior,message,result.body,opts.turns);
             record(saved ? '已收到回复' : '已收到回复，记忆写入失败');
             const show=!isWriting && (opts.showSource===true || (direct && effective.provider!==opts.provider));
             return answer(result.body+(show?'\n'+source:''),result.refinements);
@@ -1367,6 +1416,10 @@ script-providers:
       // Stash retains strings on disk. Only settings.js writes provider keys. Never save incoming credentials or attachments.
       const TTL = 600000;
       const SLOT = 'SiriBridge.v1.';
+      // Non-secret change stamps, never derived from credentials or prompts.
+      function changeStamp() {
+        return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+      }
       function save(slot, data) {
         try { return $persistentStore.write(data === null ? '' : JSON.stringify(data), SLOT + slot) === true; }
         catch { return false; }
@@ -1446,6 +1499,8 @@ script-providers:
         save('activity',[{provider,feature,model,result,at,ms,tokens},...recentActivity()].slice(0,8));
       }
       function clearRecords() {
+        // Invalidate callbacks before erasing their destinations.
+        if (!save('recordsVersion',changeStamp())) return false;
         return ['voice','pending','history','status','activity','usage','picture','data','sample']
           .map(k=>save(k,null)).every(Boolean);
       }
@@ -1530,13 +1585,21 @@ script-providers:
           ['chat','responses'].includes(account.api) ? account : null;
       }
       function accountKey(slot) {
-        return kindOf(slot)==='custom' ? customAccount(slot)?.key : read('credential.'+slot);
+        if (kindOf(slot)==='custom') return customAccount(slot)?.key;
+        const entry=read('credential.'+slot);
+        return typeof entry==='string' ? entry : entry?.key;
+      }
+      function accountRevision(slot) {
+        const entry=read('credential.'+slot);
+        // Beta 12 stored built-in keys as strings. Only unmodified legacy entries
+        // may use an old unversioned binding.
+        return typeof entry==='string' ? 'legacy' : entry?.revision ?? null;
       }
       function modelCatalog(slot) {
         if (!accountEnabled(slot) || !accountKey(slot)) return null;
         const list=read('models.'+slot);
         if (!Array.isArray(list?.chat) || !Array.isArray(list.image) ||
-            (kindOf(slot)==='custom' && list.revision!==customAccount(slot)?.revision)) return null;
+            (list.revision ?? 'legacy')!==accountRevision(slot)) return null;
         return list;
       }
       function listed(id,model,feature) {
@@ -1548,17 +1611,36 @@ script-providers:
         return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
       }
       function savedRoutes(opts) {
-        const slot=routeSlot(opts), saved=read(slot) || {};
+        const slot=routeSlot(opts), saved=read(slot);
+        if (!saved || typeof saved!=='object' || Array.isArray(saved)) return null;
         let changed=false;
         for (const field of Object.keys(saved)) {
+          if (field==='$version') continue;
           if (saved[field]?.base!==opts[field]) {
             delete saved[field];
             changed=true;
-          } else if (/^custom(?:~[a-z0-9]+)?\//.test(saved[field]?.value) &&
-              saved[field].revision!==customAccount(saved[field].value.split('/')[0])?.revision) {
-            // Do not send the previous account's requests to a new endpoint.
-            saved[field].value='off';
+          }
+        }
+        // Include preset values even when the previous UI omitted unchanged rows.
+        // Revocation is evaluated separately for EVERY profile, including dormant ones.
+        let lostChat=false;
+        for (const task of TASKS) {
+          const field=task+'Route', entry=saved[field];
+          const value=entry?.value ?? opts[field];
+          if (typeof value!=='string' || !value.includes('/')) continue;
+          const account=value.split('/')[0];
+          const current=accountRevision(account);
+          if (!entry && !current) continue;
+          if ((entry?.revision ?? 'legacy')!==current) {
+            saved[field]={base:opts[field],value:task==='chat'?'review':'off'};
+            if (task==='chat') lostChat=true;
             changed=true;
+          }
+        }
+        if (lostChat) {
+          for (const field of ['composeRoute','pdfRoute','visionRoute']) {
+            if ((saved[field]?.value ?? opts[field])==='inherit')
+              saved[field]={base:opts[field],value:'off'};
           }
         }
         if (changed) save(slot,saved);
@@ -1567,10 +1649,10 @@ script-providers:
       function resolveRoutes(base) {
         if (!base || typeof base.chatRoute!=='string') return null;
         const saved=savedRoutes(base);
-        const opts={...base};
+        const opts={...base,approved:!!saved};
         for (const task of TASKS) {
           const field=task+'Route';
-          opts[field]=saved[field]?.value ?? base[field];
+          opts[field]=saved?.[field]?.value ?? base[field];
           opts[task]=!!opts[field] && opts[field]!=='off';
         }
         opts.turns=({last1:1,last2:2,last4:4})[opts.memoryRoute];
@@ -1593,7 +1675,7 @@ script-providers:
         if (opts.guided && id!==opts.guidedProvider) return null;
         const label=accountIndex()[slot]?.label;
         const name=PROVIDERS[id].name+(label?' · '+label:'');
-        const common={id,slot,name,enabled,key:enabled ? accountKey(slot) || '' : ''};
+        const common={id,slot,name,enabled,revision:accountRevision(slot),key:enabled ? accountKey(slot) || '' : ''};
         if (id==='custom') {
           const account=customAccount(slot);
           return {...common,model:parts[0]==='@local'?'':parts.join('/'),
@@ -1742,6 +1824,10 @@ script-providers:
       // Stash retains strings on disk. Only settings.js writes provider keys. Never save incoming credentials or attachments.
       const TTL = 600000;
       const SLOT = 'SiriBridge.v1.';
+      // Non-secret change stamps, never derived from credentials or prompts.
+      function changeStamp() {
+        return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+      }
       function save(slot, data) {
         try { return $persistentStore.write(data === null ? '' : JSON.stringify(data), SLOT + slot) === true; }
         catch { return false; }
@@ -1821,6 +1907,8 @@ script-providers:
         save('activity',[{provider,feature,model,result,at,ms,tokens},...recentActivity()].slice(0,8));
       }
       function clearRecords() {
+        // Invalidate callbacks before erasing their destinations.
+        if (!save('recordsVersion',changeStamp())) return false;
         return ['voice','pending','history','status','activity','usage','picture','data','sample']
           .map(k=>save(k,null)).every(Boolean);
       }
@@ -1831,7 +1919,15 @@ script-providers:
       }
       function totals() {
         const value=read('usage');
-        if (value?.day===today() && Array.isArray(value.rows)) return value;
+        if (value?.day===today() && Array.isArray(value.rows)) {
+          const index=accountIndex();
+          for (const row of value.rows) {
+            if (!row.slot || !knownAccount(row.slot)) continue;
+            const label=index[row.slot]?.label;
+            row.name=PROVIDERS[kindOf(row.slot)].name+(label?' · '+label:'');
+          }
+          return value;
+        }
         if (value) save('usage',null);
         return {day:today(),rows:[]};
       }
@@ -1854,11 +1950,12 @@ script-providers:
       }
       function track(route,feature,count,rates) {
         const value=totals();
-        let row=value.rows.find(r=>r.name===route.name);
+        let row=value.rows.find(r=>r.slot===route.slot);
         if (!row) {
-          row={name:route.name,calls:0,tokens:0,missing:0,images:0,priced:0,cost:0};
+          row={slot:route.slot,name:route.name,calls:0,tokens:0,missing:0,images:0,priced:0,cost:0};
           value.rows.push(row);
         }
+        row.name=route.name;
         row.calls++;
         if (count.total===undefined) row.missing++;
         else row.tokens+=count.total;
@@ -1893,6 +1990,10 @@ script-providers:
       // Stash retains strings on disk. Only settings.js writes provider keys. Never save incoming credentials or attachments.
       const TTL = 600000;
       const SLOT = 'SiriBridge.v1.';
+      // Non-secret change stamps, never derived from credentials or prompts.
+      function changeStamp() {
+        return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+      }
       function save(slot, data) {
         try { return $persistentStore.write(data === null ? '' : JSON.stringify(data), SLOT + slot) === true; }
         catch { return false; }
@@ -1972,6 +2073,8 @@ script-providers:
         save('activity',[{provider,feature,model,result,at,ms,tokens},...recentActivity()].slice(0,8));
       }
       function clearRecords() {
+        // Invalidate callbacks before erasing their destinations.
+        if (!save('recordsVersion',changeStamp())) return false;
         return ['voice','pending','history','status','activity','usage','picture','data','sample']
           .map(k=>save(k,null)).every(Boolean);
       }
@@ -2023,13 +2126,21 @@ script-providers:
           ['chat','responses'].includes(account.api) ? account : null;
       }
       function accountKey(slot) {
-        return kindOf(slot)==='custom' ? customAccount(slot)?.key : read('credential.'+slot);
+        if (kindOf(slot)==='custom') return customAccount(slot)?.key;
+        const entry=read('credential.'+slot);
+        return typeof entry==='string' ? entry : entry?.key;
+      }
+      function accountRevision(slot) {
+        const entry=read('credential.'+slot);
+        // Beta 12 stored built-in keys as strings. Only unmodified legacy entries
+        // may use an old unversioned binding.
+        return typeof entry==='string' ? 'legacy' : entry?.revision ?? null;
       }
       function modelCatalog(slot) {
         if (!accountEnabled(slot) || !accountKey(slot)) return null;
         const list=read('models.'+slot);
         if (!Array.isArray(list?.chat) || !Array.isArray(list.image) ||
-            (kindOf(slot)==='custom' && list.revision!==customAccount(slot)?.revision)) return null;
+            (list.revision ?? 'legacy')!==accountRevision(slot)) return null;
         return list;
       }
       function listed(id,model,feature) {
@@ -2041,17 +2152,36 @@ script-providers:
         return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
       }
       function savedRoutes(opts) {
-        const slot=routeSlot(opts), saved=read(slot) || {};
+        const slot=routeSlot(opts), saved=read(slot);
+        if (!saved || typeof saved!=='object' || Array.isArray(saved)) return null;
         let changed=false;
         for (const field of Object.keys(saved)) {
+          if (field==='$version') continue;
           if (saved[field]?.base!==opts[field]) {
             delete saved[field];
             changed=true;
-          } else if (/^custom(?:~[a-z0-9]+)?\//.test(saved[field]?.value) &&
-              saved[field].revision!==customAccount(saved[field].value.split('/')[0])?.revision) {
-            // Do not send the previous account's requests to a new endpoint.
-            saved[field].value='off';
+          }
+        }
+        // Include preset values even when the previous UI omitted unchanged rows.
+        // Revocation is evaluated separately for EVERY profile, including dormant ones.
+        let lostChat=false;
+        for (const task of TASKS) {
+          const field=task+'Route', entry=saved[field];
+          const value=entry?.value ?? opts[field];
+          if (typeof value!=='string' || !value.includes('/')) continue;
+          const account=value.split('/')[0];
+          const current=accountRevision(account);
+          if (!entry && !current) continue;
+          if ((entry?.revision ?? 'legacy')!==current) {
+            saved[field]={base:opts[field],value:task==='chat'?'review':'off'};
+            if (task==='chat') lostChat=true;
             changed=true;
+          }
+        }
+        if (lostChat) {
+          for (const field of ['composeRoute','pdfRoute','visionRoute']) {
+            if ((saved[field]?.value ?? opts[field])==='inherit')
+              saved[field]={base:opts[field],value:'off'};
           }
         }
         if (changed) save(slot,saved);
@@ -2060,10 +2190,10 @@ script-providers:
       function resolveRoutes(base) {
         if (!base || typeof base.chatRoute!=='string') return null;
         const saved=savedRoutes(base);
-        const opts={...base};
+        const opts={...base,approved:!!saved};
         for (const task of TASKS) {
           const field=task+'Route';
-          opts[field]=saved[field]?.value ?? base[field];
+          opts[field]=saved?.[field]?.value ?? base[field];
           opts[task]=!!opts[field] && opts[field]!=='off';
         }
         opts.turns=({last1:1,last2:2,last4:4})[opts.memoryRoute];
@@ -2086,7 +2216,7 @@ script-providers:
         if (opts.guided && id!==opts.guidedProvider) return null;
         const label=accountIndex()[slot]?.label;
         const name=PROVIDERS[id].name+(label?' · '+label:'');
-        const common={id,slot,name,enabled,key:enabled ? accountKey(slot) || '' : ''};
+        const common={id,slot,name,enabled,revision:accountRevision(slot),key:enabled ? accountKey(slot) || '' : ''};
         if (id==='custom') {
           const account=customAccount(slot);
           return {...common,model:parts[0]==='@local'?'':parts.join('/'),
@@ -2239,7 +2369,15 @@ script-providers:
       }
       function totals() {
         const value=read('usage');
-        if (value?.day===today() && Array.isArray(value.rows)) return value;
+        if (value?.day===today() && Array.isArray(value.rows)) {
+          const index=accountIndex();
+          for (const row of value.rows) {
+            if (!row.slot || !knownAccount(row.slot)) continue;
+            const label=index[row.slot]?.label;
+            row.name=PROVIDERS[kindOf(row.slot)].name+(label?' · '+label:'');
+          }
+          return value;
+        }
         if (value) save('usage',null);
         return {day:today(),rows:[]};
       }
@@ -2262,11 +2400,12 @@ script-providers:
       }
       function track(route,feature,count,rates) {
         const value=totals();
-        let row=value.rows.find(r=>r.name===route.name);
+        let row=value.rows.find(r=>r.slot===route.slot);
         if (!row) {
-          row={name:route.name,calls:0,tokens:0,missing:0,images:0,priced:0,cost:0};
+          row={slot:route.slot,name:route.name,calls:0,tokens:0,missing:0,images:0,priced:0,cost:0};
           value.rows.push(row);
         }
+        row.name=route.name;
         row.calls++;
         if (count.total===undefined) row.missing++;
         else row.tokens+=count.total;
@@ -2287,7 +2426,7 @@ script-providers:
           (r.priced?'，仅 '+r.priced+' 次估算约 $'+r.cost.toFixed(6):'，未估价')).join('\n');
       }
       // Only authenticated requests to the selected provider. Custom URLs come from local settings only. Never follow redirects.
-      const PICKS={"chatRoute": {"type": "select", "title": "默认对话模型", "description": "选择模型即启用，关闭后普通问答交回系统。语音切换仅影响文字问答。", "default": "openai/gpt-6.3-astra", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro"}, {"value": "custom/@local", "label": "自定义 · 本机设置"}]}, "composeRoute": {"type": "select", "title": "写作模型", "description": "发送创作要求和选中文字。带附件时使用对应的识图或 PDF 模型。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro"}, {"value": "custom/@local", "label": "自定义 · 本机设置"}]}, "visionRoute": {"type": "select", "title": "视觉识别模型", "description": "发送本次附带的照片或截图。不会主动截屏。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}]}, "pdfRoute": {"type": "select", "title": "PDF 阅读模型", "description": "实验功能。仅发送随请求附带的小型 PDF。DeepSeek 暂不支持。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}]}, "imageRoute": {"type": "select", "title": "绘图模型", "description": "单独计费。主题暂存 60 秒，确认后才生成。图片缓存 10 分钟。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-image-2.5-flare", "label": "OpenAI · GPT Image 2.5 Flare"}, {"value": "openai/gpt-image-2.5-sunburst", "label": "OpenAI · GPT Image 2.5 Sunburst"}, {"value": "gemini/gemini-3.1-flash-image", "label": "Gemini · Nano Banana 2"}, {"value": "gemini/gemini-3-pro-image", "label": "Gemini · Nano Banana Pro"}, {"value": "gemini/gemini-3.1-flash-lite-image", "label": "Gemini · Nano Banana 2 Lite"}, {"value": "gemini/gemini-2.5-flash-image", "label": "Gemini · Nano Banana"}]}, "webRoute": {"type": "select", "title": "联网搜索", "description": "仅 OpenAI，可能另计费。说「让千问联网搜索……」，只发送本次问题。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}]}, "memoryRoute": {"type": "select", "title": "对话记忆", "description": "文字明文保存在本机，闲置 10 分钟失效。说「让千问清除插件记录」可清除。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "last1", "label": "最近 1 轮"}, {"value": "last2", "label": "最近 2 轮"}, {"value": "last4", "label": "最近 4 轮"}]}};
+      const PICKS={"chatRoute": {"type": "select", "title": "默认对话模型", "description": "选择模型并保存后启用，关闭后普通问答交回系统。语音切换仅影响文字问答。", "default": "openai/gpt-6.3-astra", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro"}, {"value": "custom/@local", "label": "自定义 · 本机设置"}]}, "composeRoute": {"type": "select", "title": "写作模型", "description": "发送创作要求和选中文字。带附件时使用对应的识图或 PDF 模型。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}, {"value": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro"}, {"value": "custom/@local", "label": "自定义 · 本机设置"}]}, "visionRoute": {"type": "select", "title": "视觉识别模型", "description": "发送本次附带的照片或截图。不会主动截屏。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}, {"value": "deepseek/deepseek-flash", "label": "DeepSeek Flash"}]}, "pdfRoute": {"type": "select", "title": "PDF 阅读模型", "description": "实验功能。仅发送随请求附带的小型 PDF。DeepSeek 暂不支持。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "inherit", "label": "跟随默认模型"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}, {"value": "claude/claude-sonnet-5-5", "label": "Anthropic · Claude Sonnet 5.5"}, {"value": "claude/claude-opus-5-5", "label": "Anthropic · Claude Opus 5.5"}, {"value": "gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash"}, {"value": "gemini/gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview"}]}, "imageRoute": {"type": "select", "title": "绘图模型", "description": "单独计费。主题暂存 60 秒，确认后才生成。图片缓存 10 分钟。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-image-2.5-flare", "label": "OpenAI · GPT Image 2.5 Flare"}, {"value": "openai/gpt-image-2.5-sunburst", "label": "OpenAI · GPT Image 2.5 Sunburst"}, {"value": "gemini/gemini-3.1-flash-image", "label": "Gemini · Nano Banana 2"}, {"value": "gemini/gemini-3-pro-image", "label": "Gemini · Nano Banana Pro"}, {"value": "gemini/gemini-3.1-flash-lite-image", "label": "Gemini · Nano Banana 2 Lite"}, {"value": "gemini/gemini-2.5-flash-image", "label": "Gemini · Nano Banana"}]}, "webRoute": {"type": "select", "title": "联网搜索", "description": "仅 OpenAI，可能另计费。说「让千问联网搜索……」，只发送本次问题。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "openai/gpt-6.3-astra", "label": "OpenAI · GPT-6.3 Astra"}, {"value": "openai/gpt-6.2-sol", "label": "OpenAI · GPT-6.2 Sol"}, {"value": "openai/gpt-6.1-terra", "label": "OpenAI · GPT-6.1 Terra"}]}, "memoryRoute": {"type": "select", "title": "对话记忆", "description": "文字明文保存在本机，闲置 10 分钟失效。说「让千问清除插件记录」可清除。", "default": "off", "options": [{"value": "off", "label": "关闭"}, {"value": "last1", "label": "最近 1 轮"}, {"value": "last2", "label": "最近 2 轮"}, {"value": "last4", "label": "最近 4 轮"}]}};
       function category(id,model) {
         if (id==='custom') return customID(model) && !/embed|rerank|tts|whisper|gpt-image|moderation/i.test(model) ? 'chat' : undefined;
         if (!validID(model)) return;
@@ -2324,7 +2463,8 @@ script-providers:
         const id=kindOf(slot);
         const seen=new Set(), sets={chat:new Set(),image:new Set()};
         const error=modelCatalog(slot)?.at?'未能读取完整列表，已保留上次读取的型号。':'未能读取完整列表。请检查接口和网络，再点「刷新模型」。';
-        const changed=()=>!accountEnabled(slot) || (account ? customAccount(slot)?.revision!==account.revision : accountKey(slot)!==key);
+        const revision=accountRevision(slot);
+        const changed=()=>!accountEnabled(slot) || accountRevision(slot)!==revision || accountKey(slot)!==key;
         function page(cursor) {
           if (seen.has(cursor) || seen.size>=5) return finish(error);
           seen.add(cursor);
@@ -2353,7 +2493,7 @@ script-providers:
                 if (next && typeof next==='string' && next.length<=4096) return page(next);
                 if (next || (id==='claude' && data.has_more)) return finish(error);
                 if (changed()) return finish('密钥已更换，请重新刷新。');
-                const catalog={at:Date.now(),revision:account?.revision,chat:[...sets.chat].sort(),image:[...sets.image].sort()};
+                const catalog={at:Date.now(),revision,chat:[...sets.chat].sort(),image:[...sets.image].sort()};
                 if (!save('models.'+slot,catalog)) return finish('列表保存失败。');
                 finish(sets.chat.size || sets.image.size ? undefined : '接口未返回插件支持的模型。请检查账户权限。');
               } catch { finish(error); }
@@ -2372,7 +2512,7 @@ script-providers:
           body:html?value:JSON.stringify(value)}});
       }
       function settings() {
-        if ($request.url===ORIGIN+'/' && $request.method==='GET') return respond("<!doctype html>\n<html lang=\"zh-CN\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>SiriBridge · 本机设置</title>\n<style>\n:root{color-scheme:light;--bg:#f2f4f9;--card:#fff;--ink:#141c32;--muted:#586681;--line:#e0e5ef;--accent:#2555d1;--tint:#e9efff;--green:#137651;--good:#e3f7ef;--red:#bd2e4d;--primary:#305bdb}\n:root[data-theme=dark]{color-scheme:dark;--bg:#0c1019;--card:#191f2d;--ink:#f3f6ff;--muted:#acb9ce;--line:#2b3549;--accent:#95b6ff;--tint:#24355a;--green:#62e0b1;--good:#183b35;--red:#ff92a7}\n@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0c1019;--card:#191f2d;--ink:#f3f6ff;--muted:#acb9ce;--line:#2b3549;--accent:#95b6ff;--tint:#24355a;--green:#62e0b1;--good:#183b35;--red:#ff92a7}}\n*{box-sizing:border-box}\n[hidden]{display:none!important}\nbody{font:15px/1.5 -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;margin:0;background:var(--bg);color:var(--ink)}\nmain{max-width:560px;padding:22px 16px calc(108px + env(safe-area-inset-bottom));margin:auto}\n.row,.identity,.list-item,.account{display:flex;align-items:center;gap:10px;justify-content:space-between}\nheader{margin:0 2px 22px}\n.avatar{position:relative;overflow:hidden;width:46px;height:46px;flex:none;border-radius:15px;background:#202943}\n.avatar img{position:absolute;top:-3%;left:-117%;width:325%}\nh1,h2,h3,p{margin:0;overflow-wrap:anywhere}\nh1{font-size:21px;line-height:1.2;letter-spacing:-.6px}\nh2{font-size:22px;letter-spacing:-.6px}h2:focus{outline:none}\nh3{font-size:16px;margin:2px 0}\np,small{color:var(--muted);font-size:13px}\np{margin:7px 0;line-height:1.6}\n.badge{font-size:12px;font-weight:600;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:5px 11px;white-space:nowrap}\n.badge.ok{background:var(--good);color:var(--green);border-color:transparent}\n.card{padding:16px;border:1px solid var(--line);background:var(--card);border-radius:19px;margin:10px 0 15px;box-shadow:0 2px 4px #112a5803}\nbutton,input,select,textarea{font:inherit;color:inherit;max-width:100%;min-height:44px;border-radius:12px}\nbutton,select,summary{cursor:pointer}\nbutton{border:0;background:none;color:var(--accent);font-size:14px;font-weight:600;padding:0 3px}\nbutton:disabled{opacity:.46;cursor:default}\nbutton:active:not(:disabled){opacity:.7}\nlabel{display:block;font-weight:600;margin-top:12px}\ninput,select,textarea{width:100%;font-size:16px;border:1px solid var(--line);background:var(--bg);padding:10px 11px;margin:6px 0;min-width:0;text-overflow:ellipsis}\ntextarea{resize:vertical;display:block}\n.action,.soft{background:var(--primary);color:white;width:100%;padding:12px;margin:10px 0 2px;font-size:15px;min-height:48px}\n.soft{background:var(--tint);color:var(--accent)}\n.wide,.danger{width:100%}\n.danger,.error,.warning{color:var(--red)}\n#message:not(:empty){background:var(--tint);color:var(--accent);position:sticky;z-index:2;top:6px;border-radius:13px;padding:11px 14px;font-weight:500}\n#message.error:not(:empty){background:var(--card);border:1px solid var(--red);color:var(--red)}\n#tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,560px);padding:6px 12px calc(6px + env(safe-area-inset-bottom));background:var(--card);display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);z-index:3}\n#tabs button{display:grid;justify-items:center;gap:3px;font-size:12px;font-weight:550;color:var(--muted);padding:5px 1px}\n#tabs button[aria-current]{color:var(--accent)}\n#tabs svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}\n.hero{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 110% 120%,#0785ab 0%,transparent 55%),linear-gradient(118deg,#101c39,#203e86 88%);color:white;border-radius:23px;padding:20px 19px;margin-bottom:14px}\n#waves{position:absolute;right:-2px;top:0;height:100%;width:55%;opacity:.65;z-index:-1}\n.hero span,.hero p{font-size:13px;color:#d7e5ff}\n.hero h2{margin:9px 0 0;max-width:90%;font-size:23px;text-shadow:0 1px 5px #10245366}\n.hero p{margin:3px 0 15px}\n.hero button{background:#ffffff20;border:1px solid #ffffff40;color:white;padding:0 14px}\n#home>.row{padding:0 4px}\n#home .card{margin:4px 0 14px}\n.stats{display:grid;grid-template-columns:1fr 1.35fr 1fr;text-align:center;padding-inline:5px}\n.stats div+div{border-left:1px solid var(--line)}\n.stats b{display:block;font-size:21px;letter-spacing:-.5px;font-variant-numeric:tabular-nums;margin-top:3px;overflow-wrap:anywhere}\n.rows{padding-block:2px}\n.list-item,.account{padding:13px 0;text-align:left}\n.list-item+.list-item,.account+.account,#controls label+label{border-top:1px solid var(--line)}\n.list-item>*,.account>*{min-width:0;overflow-wrap:anywhere}\n.list-item span{font-size:14px;flex:1}.list-item small{max-width:62%;text-align:right}\n.account{width:100%;border-radius:0;color:var(--ink);font-size:15px}\n.account>span{flex:1}.account small{display:block;font-weight:400;margin-top:2px}\n.account i{background:var(--tint);color:var(--accent);width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font:700 14px system-ui;flex:none}\n.account i[data-brand=openai]{background:#143e3b;color:#8df6d0}\n.account i[data-brand=claude]{background:#ffebe1;color:#ad4620}\n.account i[data-brand=gemini]{background:#eae3ff;color:#6541bc}\n.account i[data-brand=custom]{background:var(--bg);color:var(--muted)}\n.account:after{content:'›';color:var(--muted);font-size:21px;font-weight:400}\n#accountList h3{font-size:13px;color:var(--muted);margin:18px 4px 6px}\n#accountList .card{margin-top:6px}\n#keys #name{font-size:18px}\n#privacy summary,summary{font-size:14px;color:var(--accent);padding:6px 0;font-weight:550}\n#keyStatus.ready,#finish h2{color:var(--green)}\n#catalogList{max-height:205px;overflow:auto}\n#controls{padding-block:3px}\n#controls label{margin:0;padding:14px 0}#controls small{display:block;font-weight:400}#controls select{font-weight:400}\n#activity .list-item{align-items:flex-start;flex-direction:column;gap:4px}\n#activity small{max-width:100%;text-align:left}\n#settings label:first-child{margin-top:0}\n#settings h3{margin-top:12px}\n.about{text-align:center}.about .avatar{margin:auto}\n@media(max-width:355px){main{padding-inline:11px}.card{padding-inline:12px}h2{font-size:20px}.stats small{font-size:12px}}\n.sb-address {\n  container-type:inline-size;\n  background:var(--base,var(--card));\n  border:1px solid var(--rule,var(--line));\n  border-radius:16px;\n  color:var(--soft,var(--muted));\n  margin:14px 0 10px;\n  padding:14px 11px;\n  text-align:center;\n  font-size:13px;\n}\n.sb-url {\n  -webkit-user-select:all;\n  user-select:all;\n  color:var(--ink);\n  font-size:clamp(16px,5.1vw,23px);\n  font-size:clamp(16px,7.7cqw,23px);\n  font-weight:700;\n  letter-spacing:-.03em;\n  line-height:1.35;\n  margin:4px 0 12px;\n  overflow-wrap:anywhere;\n}\n.sb-actions {display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}\n.sb-actions .local,.sb-actions button {\n  display:grid;\n  place-items:center;\n  font-size:14px;\n  font-weight:600;\n  line-height:1.25;\n  margin:0;\n  min-height:44px;\n  padding:6px 2px;\n  border:1px solid var(--accent);\n  color:var(--accent);\n  border-radius:11px;\n}\n.sb-actions button {background:var(--primary,#305bdb);color:white;border-color:transparent}\n.sb-address [role=status]:not(:empty) {color:var(--accent);margin-top:8px}\n\n#progress {\n  --track:var(--rule,var(--line));\n  --success:#14764e;\n  display:grid;\n  grid-template-columns:repeat(5,1fr);\n  margin:0 0 20px;\n  padding:0;\n  list-style:none;\n  font-size:13px;\n  color:var(--soft,var(--muted));\n  text-align:center;\n}\n@media(prefers-color-scheme:dark){#progress{--success:#65ddb0}}\n#progress li{position:relative}\n#progress li+li:before {\n  content:\"\";\n  position:absolute;\n  height:3px;\n  left:calc(-50% + 17px);\n  right:calc(50% + 17px);\n  top:13px;\n  background:var(--track);\n  border-radius:2px;\n}\n#progress span {\n  display:grid;\n  place-items:center;\n  margin:0 auto 5px;\n  width:28px;\n  height:28px;\n  border:1px solid var(--track);\n  border-radius:50%;\n  background:var(--paper,var(--card));\n  font-weight:650;\n}\n#progress [aria-current]{font-weight:650;color:var(--accent)}\n#progress [aria-current] span{color:white;background:#305bdb;border-color:transparent}\n#progress .complete{color:var(--success)}\n#progress .complete span{background:var(--success);color:var(--paper,var(--card));border-color:transparent;font-size:16px}\n#progress .complete+li:before{background:var(--success)}\n\n</style>\n<main>\n<header class=\"row\">\n  <div class=\"identity\"><div class=\"avatar\"><img src=\"/avatar.jpg\" alt=\"傲慢\"></div><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div></div>\n  <span class=\"badge\" id=\"tag\">连接中</span>\n</header>\n<ol id=\"progress\" aria-label=\"设置进度\" hidden></ol>\n<p id=\"message\" role=\"status\">正在读取本机设置…</p>\n<div id=\"panel\" hidden>\n<section id=\"home\" hidden>\n  <div class=\"hero\">\n    <svg viewBox=\"0 0 180 120\" aria-hidden=\"true\" id=\"waves\"></svg>\n    <span>默认对话</span>\n    <h2 id=\"currentModel\" tabindex=\"-1\"></h2>\n    <p id=\"currentAccount\"></p>\n    <button data-page=\"models\">更换模型　›</button>\n  </div>\n  <div class=\"row\"><h3>今日用量</h3><button id=\"reload\">刷新</button></div>\n  <div class=\"card stats\">\n    <div><small>成功请求</small><b id=\"calls\"></b></div>\n    <div><small>已知 Tokens</small><b id=\"tokens\"></b></div>\n    <div><small>生成图片</small><b id=\"images\"></b></div>\n  </div>\n  <div class=\"row\"><h3>已开启的功能</h3><button data-page=\"models\">管理</button></div>\n  <div id=\"active\" class=\"card rows\"></div>\n  <div class=\"row\"><h3>最近请求</h3><small>近 10 分钟</small></div>\n  <div class=\"card rows\" id=\"activity\"></div>\n  <details class=\"card\"><summary>怎么用 Siri 测试？</summary>\n    <p>说「让千问测试插件」可验证本机运行状态。说「让千问测试模型」会实际调用对话 API，可能计费。</p>\n    <p>也可以在「服务商」选择一个账户，点「测试连接」。</p>\n  </details>\n</section>\n<section id=\"accounts\" hidden>\n  <div class=\"row\"><h2 tabindex=\"-1\">服务商</h2><button id=\"add\">＋ 添加账户</button></div>\n  <p id=\"accountIntro\"></p>\n  <div class=\"card\" id=\"newAccount\" hidden>\n    <h3>添加独立账户</h3>\n    <label for=\"providerType\">服务商</label><select id=\"providerType\"></select>\n    <label for=\"nickname\">账户备注</label><input id=\"nickname\" maxlength=\"24\" placeholder=\"例如 工作、个人、备用\" autocomplete=\"off\">\n    <p>一把密钥对应一个账户。自定义接口也可以添加多份。请勿将密钥填入备注。</p>\n    <div class=\"row\"><button id=\"cancelAdd\">取消</button><button id=\"create\">继续填写 API Key →</button></div>\n  </div>\n  <div id=\"accountList\"></div>\n  <button id=\"continueModels\" class=\"action\" disabled>下一步 · 选择模型 →</button>\n</section>\n<section id=\"keys\" hidden>\n  <div class=\"row\"><button data-page=\"accounts\">‹ 所有服务商</button><button id=\"rename\">修改备注</button></div>\n  <div class=\"card\">\n    <div class=\"row\"><h2 id=\"name\" tabindex=\"-1\"></h2><span id=\"badge\" class=\"badge\"></span></div>\n    <p id=\"customSummary\" hidden></p>\n    <div id=\"entry\">\n      <div id=\"customFields\" hidden>\n        <label for=\"format\">接口格式</label>\n        <select id=\"format\"><option value=\"chat\">OpenAI · Chat Completions</option><option value=\"responses\">OpenAI · Responses</option></select>\n        <label for=\"base\">接口基础地址（Base URL）</label>\n        <input id=\"base\" type=\"url\" placeholder=\"https://你的域名/v1\" maxlength=\"512\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\">\n        <p>保留版本路径，不要加 /chat/completions 或 /responses。需支持 /models，仅用于对话和写作。请使用该地址的专用密钥。</p>\n      </div>\n      <label for=\"key\">API Key</label>\n      <input id=\"key\" aria-describedby=\"privacy\" type=\"password\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"2048\" placeholder=\"在这里粘贴完整 API Key\">\n    </div>\n    <div id=\"privacy\">\n      <p>密钥保存在当前客户端，不上传给插件作者或下载站。读取列表和调用时会发给对应的模型服务商。</p>\n      <details><summary>密钥如何保存？</summary><p>密钥明文保存在本机脚本存储中，未使用系统钥匙串。其他能访问存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p></details>\n    </div>\n    <button id=\"saveKey\" class=\"action\">保存并读取模型</button>\n    <div class=\"row\" id=\"manage\"><button id=\"replace\">更换密钥</button><button id=\"toggle\"></button></div>\n    <button id=\"delete\" class=\"danger\">移除密钥</button>\n  </div>\n  <div class=\"card\" id=\"catalogCard\">\n    <div class=\"row\"><h3>账户模型</h3><button id=\"refresh\">刷新模型</button></div>\n    <p id=\"time\"></p>\n    <div id=\"modelBrowser\" hidden>\n      <input type=\"search\" id=\"search\" placeholder=\"搜索已读取的型号\" aria-label=\"搜索模型\">\n      <div id=\"catalogList\" class=\"rows\"></div>\n      <label for=\"probeModel\">测试用对话模型</label>\n      <select id=\"probeModel\"></select>\n      <button id=\"probe\" class=\"soft\">测试连接</button>\n      <p>测试会发送一句固定的简短请求，可能计费。不会发送聊天记录。</p>\n    </div>\n  </div>\n  <p id=\"keyStatus\"></p>\n  <button id=\"nextModels\" class=\"action\" disabled>下一步 · 选择模型 →</button>\n  <button class=\"wide\" data-page=\"accounts\">添加或管理其他账户</button>\n</section>\n<section id=\"models\" hidden>\n  <div class=\"row\"><button id=\"backKeys\" data-page=\"accounts\">‹ 管理账户</button><button id=\"reset\">恢复默认选项</button></div>\n  <h2 tabindex=\"-1\">功能与模型</h2>\n  <p id=\"modelIntro\"></p>\n  <div class=\"card\" id=\"controls\"></div>\n  <p id=\"modelStatus\" role=\"status\"></p>\n  <button id=\"choose\" class=\"action\" disabled>保存并完成配置</button>\n  <button id=\"disableAll\" hidden>保存并停用模型</button>\n</section>\n<section id=\"finish\" hidden>\n  <div class=\"card\">\n    <h2 tabindex=\"-1\">✓ 配置已保存</h2>\n    <div id=\"summary\" class=\"rows\"></div>\n    <h3>先做本机检查</h3>\n    <p>说「让千问测试插件」，看到版本号和四位校验码就说明插件已运行。这一步不调用模型。</p>\n    <p id=\"chatTest\">说「让千问测试模型」验证对话 API，可能计费。再试试「让千问用一句话解释潮汐」。</p>\n    <div id=\"tips\"></div>\n    <button id=\"enter\" class=\"action\">进入首页 →</button>\n  </div>\n</section>\n<section id=\"settings\" hidden>\n  <h2 tabindex=\"-1\">设置</h2>\n  <div class=\"card\">\n    <label for=\"theme\">外观</label><select id=\"theme\"><option value=\"system\">跟随系统</option><option value=\"light\">浅色</option><option value=\"dark\">深色</option></select>\n    <h3>提示词</h3>\n    <p>留空沿用原设置。请勿在提示词中填写密钥或个人信息。</p>\n    <label for=\"pChat\">对话</label><textarea id=\"pChat\" maxlength=\"1000\" rows=\"2\" placeholder=\"例如，先给结论，再解释原因\"></textarea>\n    <label for=\"pCompose\">写作工具</label><textarea id=\"pCompose\" maxlength=\"1000\" rows=\"2\" placeholder=\"例如，保留原文的语气和段落\"></textarea>\n    <label for=\"pVision\">视觉识别</label><textarea id=\"pVision\" maxlength=\"1000\" rows=\"2\" placeholder=\"例如，先描述主体，再说明画面细节\"></textarea>\n    <button id=\"savePrefs\" class=\"action\">保存设置</button>\n  </div>\n  <div class=\"card\"><h3>本机记录</h3>\n    <p>清除对话记忆、临时切换、待确认绘图、图片缓存、最近请求和今日统计。保留账户、密钥、模型和提示词。</p>\n    <button id=\"clear\" class=\"danger\">清除本机记录</button>\n  </div>\n  <div data-local-address></div>\n  <div class=\"card about\"><div class=\"avatar\"><img src=\"/avatar.jpg\" alt=\"傲慢\"></div><h3>SiriBridge</h3>\n    <p>傲慢 · Aoman · 0.1.0-beta.12</p><p id=\"edition\"></p>\n    <small>基于 baby (Yu9191) 的 siri-llm · MIT</small>\n  </div>\n</section>\n</div>\n<nav id=\"tabs\" aria-label=\"主导航\" hidden>\n  <button data-page=\"home\"><svg viewBox=\"0 0 24 24\"><path d=\"M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z\"/></svg>首页</button>\n  <button data-page=\"accounts\"><svg viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"6\" rx=\"2\"/><rect x=\"3\" y=\"14\" width=\"18\" height=\"6\" rx=\"2\"/><path d=\"M7 7h1m-1 10h1\"/></svg>服务商</button>\n  <button data-page=\"models\"><svg viewBox=\"0 0 24 24\"><path d=\"M3 7h9m5 0h4M3 17h4m5 0h9\"/><circle cx=\"14.5\" cy=\"7\" r=\"2.5\"/><circle cx=\"9.5\" cy=\"17\" r=\"2.5\"/></svg>功能</button>\n  <button data-page=\"settings\"><svg viewBox=\"0 0 24 24\"><path d=\"M10 2h4l1 3 2 1 3-.4 2 3.6-2 2v2l2 2-2 3.6-3-.6-2 1-1 3h-4l-1-3-2-1-3 .6-2-3.6 2-2v-2l-2-2L4 5.6 7 6l2-1Z\"/><circle cx=\"12\" cy=\"12\" r=\"3.3\"/></svg>设置</button>\n</nav>\n</main>\n<script>\n'use strict';\n// The only copy target is the fixed public address, never a form value or location.\n(() => {\n  const url = 'https://siribridge.invalid/';\n  for (const element of document.querySelectorAll('a.local[href=\"' + url + '\"], [data-local-address]')) {\n    const link = element.matches('a');\n    const card = document.createElement('div');\n    card.className = 'sb-address';\n    element.replaceWith(card);\n    const title = document.createElement('div');\n    title.textContent = link ? '本机设置网址 · 启用后用 Safari 打开' : '本机设置网址';\n    const address = document.createElement('div');\n    address.className = 'sb-url';\n    address.dir = 'ltr';\n    address.textContent = url;\n    const actions = document.createElement('div');\n    actions.className = 'sb-actions';\n    if (link) {\n      element.textContent = '配置 API Key ↗';\n      actions.append(element);\n    }\n    const button = document.createElement('button');\n    button.type = 'button';\n    button.textContent = '复制网址';\n    const status = document.createElement('div');\n    status.setAttribute('role', 'status');\n    actions.append(button);\n    card.append(title, address, actions, status);\n    let timer;\n    button.addEventListener('click', async () => {\n      clearTimeout(timer);\n      status.textContent = '';\n      try {\n        await navigator.clipboard.writeText(url);\n        button.textContent = '已复制 ✓';\n        status.textContent = link ? '已复制，请粘贴到 Safari 地址栏。' : '已复制本机设置网址。';\n        timer = setTimeout(() => {\n          button.textContent = '复制网址';\n          status.textContent = '';\n        }, 3000);\n      } catch {\n        button.textContent = '复制网址';\n        status.textContent = '请长按上方网址，选择「复制」。';\n        const range = document.createRange();\n        range.selectNodeContents(address);\n        const selection = window.getSelection();\n        if (selection) {\n          selection.removeAllRanges();\n          selection.addRange(range);\n        }\n      }\n    });\n  }\n})();\n\n// Both sites render the same tracker, without sharing state across origins.\nfunction showProgress(step) {\n  const progress = document.getElementById('progress');\n  progress.replaceChildren();\n  for (const [i, label] of ['客户端','安装','密钥','模型','完成'].entries()) {\n    const n = i + 1;\n    const done = n < step || step === 5;\n    const item = document.createElement('li');\n    const mark = document.createElement('span');\n    mark.setAttribute('aria-hidden', 'true');\n    mark.textContent = done ? '✓' : n;\n    item.append(mark, label);\n    if (done) item.className = 'complete';\n    if (n === step) item.setAttribute('aria-current','step');\n    item.setAttribute('aria-label', label + (done ? '，已完成' : ''));\n    progress.append(item);\n  }\n  progress.hidden = false;\n}\n\nconst el=id=>document.getElementById(id);\nlet current,busy=false,page='',onboarding=true;\nconst activeAccount=()=>current.providers.find(p=>p.id===current.id);\nconst liveOptions=field=>current.controls.find(c=>c.field===field)?.options.filter(o=>o.live) || [];\nconst accountModels=field=>liveOptions(field).filter(o=>o.value.startsWith(current.id+'/'));\nconst modelID=value=>value.slice(value.indexOf('/')+1);\nconst node=(tag,text,style)=>{\n  const item=document.createElement(tag);\n  if (text!==undefined) item.textContent=text;\n  if (style) item.className=style;\n  return item;\n};\nfunction row(title,text) {\n  const item=node('div',undefined,'list-item');\n  item.append(node('span',title),node('small',text));\n  return item;\n}\nfunction notify(text='',bad=false) {\n  el('message').textContent=text;\n  el('message').classList.toggle('error',bad);\n}\nfunction show(next) {\n  if (page==='keys' && next!==page) {\n    if (el('key').value && !confirm('离开会清空尚未保存的密钥，继续吗？')) return;\n    renderKeys(current);\n    keyGate();\n  }\n  page=next;\n  notify();\n  el('newAccount').hidden=true;\n  for (const view of document.querySelectorAll('#panel > section')) view.hidden=view.id!==page;\n  if (onboarding) showProgress(page==='models'?4:page==='finish'?5:3);\n  el('progress').hidden=!onboarding;\n  el('tabs').hidden=onboarding;\n  for (const tab of el('tabs').children) {\n    if (tab.dataset.page===(page==='keys'?'accounts':page)) tab.setAttribute('aria-current','page');\n    else tab.removeAttribute('aria-current');\n  }\n  el(page).querySelector('h2').focus({preventScroll:true});\n  window.scrollTo(0,0);\n}\nfor (const button of document.querySelectorAll('button[data-page]')) button.onclick=()=>show(button.dataset.page);\nfor (let i=0;i<21;i++) {\n  const path=document.createElementNS(el('waves').namespaceURI,'path');\n  path.setAttribute('fill','none');\n  path.setAttribute('stroke',i%3?'#a79aff':'#6be6fd');\n  path.setAttribute('stroke-width','.85');\n  path.setAttribute('d','M0 '+(70+i)+' C65 '+(95-i*3)+' 94 '+(-60+i*6)+' 132 '+(50+i)+' S180 '+(95-4*i)+' 200 48');\n  el('waves').append(path);\n}\nfunction renderHome(state) {\n  const chat=state.controls.find(c=>c.field==='chatRoute');\n  const option=chat.options.find(o=>o.live && o.value===chat.selected);\n  el('currentModel').textContent=option?modelID(option.value):chat.pending?'待选择模型':'文字问答已关闭';\n  el('currentAccount').textContent=option?state.providers.find(p=>p.id===option.value.split('/')[0]).name:\n    state.active?'其他功能可独立使用':'在服务商中配置 API Key';\n  const total=field=>state.usage.reduce((n,r)=>n+(r[field]||0),0);\n  for (const field of ['calls','tokens','images']) el(field).textContent=total(field).toLocaleString('zh-CN');\n  el('active').replaceChildren();\n  for (const c of state.controls) {\n    if (c.selected==='off' && !c.pending) continue;\n    const item=c.options.find(o=>o.value===c.selected);\n    const missing=c.pending || (c.selected==='inherit' && !c.options.some(o=>o.live && o.value===chat.selected));\n    el('active').append(row(c.title,missing?'待重新选择':item.label));\n  }\n  if (!el('active').childElementCount) el('active').append(node('p','暂无已开启的功能。'));\n  el('activity').replaceChildren();\n  for (const a of state.recent) {\n    const time=new Date(a.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});\n    el('activity').append(row([a.feature,a.provider,a.model].join(' · '),\n      [time,a.result,a.ms+' ms',a.tokens!=null?a.tokens+' tokens':''].filter(Boolean).join(' · ')));\n  }\n  if (!state.recent.length) el('activity').append(node('p','暂无请求记录。这里仅显示状态和用量。'));\n}\nfunction renderAccounts(state) {\n  el('accountIntro').textContent=state.guided?'简明版仅显示所选服务商。可分别添加多个账户，跨服务商请安装完整版。':\n    '点服务商填写 API Key。同一家可添加多个账户，每项功能都能单独选用。';\n  el('providerType').replaceChildren(...state.providers.filter(p=>p.id===p.type)\n    .map(p=>new Option(p.name.split(' · ')[0],p.type)));\n  el('accountList').replaceChildren();\n  const groups=new Map([['已启用',[]],['待配置',[]],['已停用',[]]]);\n  for (const p of state.providers) {\n    const group=!p.enabled?'已停用':p.count?'已启用':'待配置';\n    const button=node('button',undefined,'account');\n    button.dataset.account=p.id;\n    const icon=node('i',({openai:'O',claude:'A',gemini:'G',deepseek:'D',custom:'＋'})[p.type]);\n    icon.dataset.brand=p.type;\n    const info=node('span',p.name);\n    info.append(node('small',!p.enabled?'已停用 · 点击管理':p.count?p.count+' 个型号':p.hasKey?'密钥已保存 · 需刷新列表':'填写 API Key'));\n    button.append(icon,info);\n    button.onclick=()=>call('load',{id:p.id},'keys');\n    groups.get(group).push(button);\n  }\n  for (const [name,buttons] of groups) {\n    if (!buttons.length) continue;\n    const box=node('div',undefined,'card rows');\n    box.append(...buttons);\n    el('accountList').append(node('h3',name+' · '+buttons.length),box);\n  }\n}\nfunction catalog() {\n  const query=el('search').value.trim().toLowerCase();\n  const list=el('catalogList');\n  list.replaceChildren();\n  const text=accountModels('chatRoute');\n  for (const [label,options] of [['对话',text],['绘图',accountModels('imageRoute')]]) {\n    for (const o of options) {\n      const model=modelID(o.value);\n      if ((model+' '+o.label+' '+label).toLowerCase().includes(query)) list.append(row(model,label));\n    }\n  }\n  if (!list.childElementCount) list.append(node('p','没有匹配的型号。'));\n}\nfunction keyGate() {\n  const account=activeAccount();\n  const ready=current.providers.filter(p=>p.count);\n  const editing=!el('entry').hidden && (account.hasKey || !!el('key').value);\n  const valid=account.hasKey && account.enabled && !editing;\n  el('saveKey').hidden=el('entry').hidden;\n  el('refresh').disabled=busy || !valid;\n  el('probe').disabled=busy || !valid || !el('probeModel').value;\n  el('toggle').disabled=busy || editing;\n  el('nextModels').disabled=busy || !ready.length || editing;\n  el('continueModels').disabled=busy || !ready.length;\n  el('nextModels').textContent=el('continueModels').textContent=onboarding?'下一步 · 选择模型 →':'为功能分配模型 →';\n  el('keyStatus').classList.toggle('ready',!!ready.length && !editing);\n  el('keyStatus').textContent=editing?'请先保存或取消编辑。':ready.length?\n    '共 '+ready.length+' 个账户有可选模型，可一起用于不同功能。':'读取到可用型号后即可继续。';\n}\nfunction renderKeys(state) {\n  const p=activeAccount();\n  const custom=p.type==='custom';\n  el('name').textContent=p.name;\n  el('badge').textContent=!p.enabled?'已停用':p.hasKey?'已保存':'未设置';\n  el('badge').classList.toggle('ok',!!p.count);\n  el('customFields').hidden=!custom;\n  el('format').value=state.config?.api || 'chat';\n  el('base').value=state.config?.base || '';\n  el('key').value='';\n  el('key').placeholder=state.config?'同一地址留空可保留原密钥':'在这里粘贴 '+(custom?'专用':p.name)+' API Key';\n  el('customSummary').hidden=!state.config;\n  el('customSummary').textContent=state.config ? state.config.base+' · '+el('format').selectedOptions[0].textContent:'';\n  el('delete').hidden=!p.hasKey && p.id===p.type;\n  el('delete').textContent=p.id!==p.type?'删除账户':custom?'移除自定义接口':'移除密钥';\n  el('entry').hidden=p.hasKey;\n  el('manage').hidden=!p.hasKey;\n  el('replace').hidden=!p.enabled;\n  el('replace').textContent=custom?'编辑配置':'更换密钥';\n  el('toggle').textContent=p.enabled?'停用账户':'启用账户';\n  el('catalogCard').hidden=!p.hasKey || !p.enabled;\n  el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):'尚无可选型号，请刷新列表或检查权限。';\n  el('modelBrowser').hidden=!p.count;\n  el('search').value='';\n  const text=accountModels('chatRoute');\n  el('probeModel').replaceChildren(...text.map(o=>new Option(modelID(o.value),modelID(o.value))));\n  el('probeModel').parentElement.querySelector('label').hidden=el('probeModel').hidden=el('probe').hidden=!text.length;\n  catalog();\n}\nfunction summary(state) {\n  const tips={\n    composeRoute:'打开备忘录的写作工具，选择「创作」，试着写一封邀请函。',\n    visionRoute:'用一张不含隐私的照片，询问画面里有什么。',\n    pdfRoute:'选一份简短 PDF，让千问总结主要内容。',\n    imageRoute:'说「让千问画一只猫」。核对提示后再确认绘图，生成图片单独计费。',\n    webRoute:'说「让千问联网搜索今天的科技新闻」。搜索可能单独计费。',\n    memoryRoute:'说「让千问清除插件记录」可以清除对话记忆及本机使用记录。'\n  };\n  el('summary').replaceChildren();\n  el('tips').replaceChildren();\n  for (const c of state.controls) {\n    const option=c.options.find(o=>o.value===c.selected);\n    if (!option || c.selected==='off') continue;\n    el('summary').append(row(c.title,option.label));\n    if (tips[c.field]) {\n      const tip=document.createElement('p');\n      tip.textContent=tips[c.field];\n      el('tips').append(tip);\n    }\n  }\n  el('chatTest').hidden=state.controls.find(c=>c.field==='chatRoute').selected==='off';\n}\nfunction hints() {\n  const chat=el('controls').querySelector('[name=chatRoute]').value;\n  let problem='',active=false;\n  for (const select of el('controls').querySelectorAll('select')) {\n    if (!select.value && !problem) problem='请为待选择的功能选一个型号，或选择「关闭」。';\n    if (select.value.includes('/')) active=true;\n    const inherit=select.querySelector('option[value=inherit]');\n    if (!inherit) continue;\n    const compatible=!!chat && chat!=='off' && [...select.options].some(o=>o.value===chat);\n    inherit.disabled=!compatible;\n    select.parentElement.querySelector('.warning').textContent=\n      select.value==='inherit' && !compatible?'请先选兼容的默认对话模型，或为此项单独选择。':'';\n    if (select.value==='inherit' && !compatible) problem='请检查跟随默认模型的功能。';\n  }\n  el('choose').textContent=onboarding?'保存并完成配置':'保存功能设置';\n  el('choose').disabled=busy || !!problem || !active;\n  el('disableAll').hidden=!!problem || active || !Object.keys(choices()).length;\n  el('modelStatus').textContent=problem || (active?'保存后下次请求生效。':'请至少选择一个可用型号。');\n}\nfunction renderControls(state,draft) {\n  el('modelIntro').textContent=state.providers.some(p=>p.count)?'选模型即启用。列表按账户分组，选择「关闭」可停用单项功能。':'请先到「服务商」添加账户并读取模型。';\n  const ready=state.controls.some(c=>c.options.some(o=>o.live));\n  el('controls').replaceChildren();\n  for (const c of state.controls) {\n    const label=document.createElement('label'), select=document.createElement('select');\n    label.textContent=c.title;\n    select.name=c.field;\n    label.hidden=!ready;\n    const empty=c.field!=='memoryRoute' && !c.options.some(o=>o.live);\n    if (empty && !c.pending && c.selected==='off') {\n      select.dataset.empty='true';\n      select.disabled=true;\n    }\n    if (c.pending) {\n      const placeholder=new Option('待选择','');\n      placeholder.disabled=true;\n      select.add(placeholder);\n    }\n    const groups=new Map();\n    for (const o of c.options) {\n      if (!o.live) {select.add(new Option(o.label,o.value));continue;}\n      const slot=o.value.split('/')[0];\n      if (!groups.has(slot)) {\n        const group=document.createElement('optgroup');\n        group.label=state.providers.find(p=>p.id===slot).name;\n        select.append(group);\n        groups.set(slot,group);\n      }\n      groups.get(slot).append(new Option(o.label,o.value));\n    }\n    const value=draft?.[c.field];\n    select.value=c.options.some(o=>o.value===value)?value:(c.pending?'':c.selected);\n    select.onchange=hints;\n    const help=document.createElement('small'), warn=document.createElement('small');\n    help.textContent=empty?'已读取的列表中没有适用的型号。':c.description;\n    warn.className='warning';\n    label.append(select,help,warn);\n    el('controls').append(label);\n  }\n  el('reset').hidden=!ready || !state.controls.some(c=>c.selected!==c.base);\n}\n// Only send edited rows. A native change to an untouched task must survive an open tab.\nconst choices=()=>Object.fromEntries([...document.querySelectorAll('#controls select')]\n  .filter(x=>{\n    const field=current.controls.find(c=>c.field===x.name);\n    return x.value && (field.pending || field.selected!==x.value);\n  })\n  .map(x=>[x.name,x.value]));\nconst promptFields={chat:'pChat',compose:'pCompose',vision:'pVision'};\nfunction render(state,draft,action) {\n  const initial=!current;\n  current=state;\n  if (initial) onboarding=!state.seen;\n  if (initial || action==='preferences') {\n    const prefs=state.preferences;\n    document.documentElement.dataset.theme=el('theme').value=prefs.theme || 'system';\n    for (const [field,id] of Object.entries(promptFields)) el(id).value=prefs.prompts?.[field] || '';\n  }\n  el('tag').textContent=state.active?'已配置':'待配置';\n  el('tag').classList.toggle('ok',state.active);\n  el('edition').textContent=state.guided?'简明版 · 单一服务商':'完整版 · 多服务商';\n  renderAccounts(state);\n  renderKeys(state);\n  renderControls(state,draft);\n  renderHome(state);\n  el('panel').hidden=false;\n  if (initial) show(onboarding?'accounts':'home');\n}\nasync function call(action,data={},destination) {\n  if (busy) return;\n  if (page==='keys' && !['saveKey','remove','load'].includes(action) &&\n      (el('key').value || (current.hasKey && !el('entry').hidden))) return notify('请先保存或取消编辑。',true);\n  const draft=current?choices():{};\n  busy=true;\n  const id=data.id || current?.id;\n  let refreshAfterSave=false;\n  const inputs='button,select,input,textarea';\n  document.querySelectorAll(inputs).forEach(x=>x.disabled=true);\n  notify(action==='refresh'?'正在读取模型列表…':action==='probe'?'正在测试连接…':'处理中…');\n  try {\n    const res=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',\n      headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data})});\n    if (!res.ok) throw Error();\n    const state=await res.json();\n    if (state.error) {\n      if (['refresh','choose','probe'].includes(action)) render(state,draft,action);\n      notify(state.error,true);\n      return;\n    }\n    if (action==='remove' || action==='saveKey') {\n      for(const [k,v] of Object.entries(draft)) if(v.startsWith(id+'/')) delete draft[k];\n    }\n    render(state,['choose','reset'].includes(action)?null:draft,action);\n    if (destination) show(destination);\n    if (action==='choose' && data.finish) {\n      if (!state.finished) return notify('配置已变化，请重新检查模型选择。',true);\n      if (onboarding) {\n        summary(state);\n        show('finish');\n        return;\n      }\n    }\n    refreshAfterSave=action==='saveKey';\n    notify(state.notice || ({reset:'已恢复默认选项。',saveKey:'密钥已保存。',choose:data.finish?'功能设置已保存。':'已保存，模型功能已关闭。',\n      remove:'账户密钥已移除。',refresh:'已更新该账户的模型列表。',clear:'本机记录已清除。',preferences:'设置已保存。'})[action]);\n  } catch {\n    notify('无法读取本机设置。检查代理连接和插件版本后重新打开此页。',true);\n  } finally {\n    busy=false;\n    document.querySelectorAll(inputs).forEach(x=>x.disabled=x.dataset.empty==='true');\n    if (current) {keyGate();hints();}\n  }\n  if (refreshAfterSave) return call('refresh');\n}\nel('add').onclick=()=>{\n  el('newAccount').hidden=false;\n  el('nickname').value='';\n  el('providerType').focus();\n};\nel('cancelAdd').onclick=()=>el('newAccount').hidden=true;\nel('create').onclick=()=>call('add',{id:el('providerType').value,label:el('nickname').value},'keys');\nel('rename').onclick=()=>{\n  const label=prompt('账户备注（请勿填写密钥）',activeAccount().label);\n  if (label!==null) call('rename',{label});\n};\nel('replace').onclick=()=>{\n  el('key').value='';\n  if (!el('entry').hidden) renderKeys(current);\n  else {\n    el('entry').hidden=false;\n    el('replace').textContent='取消编辑';\n  }\n  keyGate();\n};\nel('key').oninput=keyGate;\nel('delete').onclick=()=>{\n  if (confirm('删除该账户的密钥和模型列表？会一并清除会话记忆和待确认绘图。')) call('remove',{},'accounts');\n};\nel('toggle').onclick=()=>call('toggle',{enabled:!activeAccount().enabled});\nel('search').oninput=catalog;\nel('probe').onclick=()=>{\n  const model=el('probeModel').value;\n  if (model && confirm('使用 '+activeAccount().name+' 的 '+model+' 测试连接？将发送一次简短请求，可能计费。'))\n    call('probe',{model,confirm:true});\n};\nel('refresh').onclick=()=>call('refresh');\nel('reload').onclick=()=>call('load');\nel('nextModels').onclick=el('continueModels').onclick=()=>show('models');\nel('enter').onclick=()=>{onboarding=false;show('home')};\nel('choose').onclick=()=>call('choose',{values:choices(),finish:true});\nel('disableAll').onclick=()=>call('choose',{values:choices()});\nel('reset').onclick=()=>{if(confirm('恢复当前版本的默认功能？密钥会保留。'))call('reset')};\nel('savePrefs').onclick=()=>call('preferences',{theme:el('theme').value,\n  prompts:Object.fromEntries(Object.entries(promptFields).map(([field,id])=>[field,el(id).value]))});\nel('clear').onclick=()=>{if (confirm('清除全部本机使用记录和缓存？密钥与功能设置会保留。'))call('clear')};\nel('saveKey').onclick=()=>{\n  const key=el('key').value.trim();\n  if (activeAccount().type==='custom') {\n    const base=el('base').value.trim(), api=el('format').value;\n    if (!base || (!key && !current.config)) return notify('请填写 HTTPS 基础地址和专用密钥。',true);\n    if (!confirm('请确认自定义服务地址为 '+base+' 。保存后会立即向该服务发送专用密钥，读取模型列表。更换服务或密钥后请重新选择模型。')) return;\n    el('key').value='';\n    return call('saveKey',{base,api,key,revision:current.config?.revision});\n  }\n  if (!key) return notify('请先粘贴 API 密钥。',true);\n  if (current.hasKey && !confirm('更换密钥会清空此账户的列表缓存，并清除会话记忆和待确认绘图。继续吗？')) return;\n  el('key').value='';\n  call('saveKey',{key});\n};\nwindow.addEventListener('pagehide',()=>{el('key').value=''});\ncall('load');\n</script></html>",200,true);
+        if ($request.url===ORIGIN+'/' && $request.method==='GET') return respond("<!doctype html>\n<html lang=\"zh-CN\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>SiriBridge · 本机设置</title>\n<style>\n:root{color-scheme:light;--bg:#f2f4f9;--card:#fff;--ink:#141c32;--muted:#586681;--line:#e0e5ef;--accent:#2555d1;--tint:#e9efff;--green:#137651;--good:#e3f7ef;--red:#bd2e4d;--primary:#305bdb}\n:root[data-theme=dark]{color-scheme:dark;--bg:#0c1019;--card:#191f2d;--ink:#f3f6ff;--muted:#acb9ce;--line:#2b3549;--accent:#95b6ff;--tint:#24355a;--green:#62e0b1;--good:#183b35;--red:#ff92a7}\n@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0c1019;--card:#191f2d;--ink:#f3f6ff;--muted:#acb9ce;--line:#2b3549;--accent:#95b6ff;--tint:#24355a;--green:#62e0b1;--good:#183b35;--red:#ff92a7}}\n*{box-sizing:border-box}\n[hidden]{display:none!important}\nbody{font:15px/1.5 -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;margin:0;background:var(--bg);color:var(--ink)}\nmain{max-width:560px;padding:22px 16px calc(108px + env(safe-area-inset-bottom));margin:auto}\n.row,.identity,.list-item,.account{display:flex;align-items:center;gap:10px;justify-content:space-between}\nheader{margin:0 2px 22px}\n.avatar{position:relative;overflow:hidden;width:46px;height:46px;flex:none;border-radius:15px;background:#202943}\n.avatar img{position:absolute;top:-3%;left:-117%;width:325%}\nh1,h2,h3,p{margin:0;overflow-wrap:anywhere}\nh1{font-size:21px;line-height:1.2;letter-spacing:-.6px}\nh2{font-size:22px;letter-spacing:-.6px}h2:focus{outline:none}\nh3{font-size:16px;margin:2px 0}\np,small{color:var(--muted);font-size:13px}\np{margin:7px 0;line-height:1.6}\n.badge{font-size:12px;font-weight:600;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:5px 11px;white-space:nowrap}\n.badge.ok{background:var(--good);color:var(--green);border-color:transparent}\n.card{padding:16px;border:1px solid var(--line);background:var(--card);border-radius:19px;margin:10px 0 15px;box-shadow:0 2px 4px #112a5803}\nbutton,input,select,textarea{font:inherit;color:inherit;max-width:100%;min-height:44px;border-radius:12px}\nbutton,select,summary{cursor:pointer}\nbutton{border:0;background:none;color:var(--accent);font-size:14px;font-weight:600;padding:0 3px}\nbutton:disabled{opacity:.46;cursor:default}\nbutton:active:not(:disabled){opacity:.7}\nlabel{display:block;font-weight:600;margin-top:12px}\ninput,select,textarea{width:100%;font-size:16px;border:1px solid var(--line);background:var(--bg);padding:10px 11px;margin:6px 0;min-width:0;text-overflow:ellipsis}\ntextarea{resize:vertical;display:block}\n.action,.soft{background:var(--primary);color:white;width:100%;padding:12px;margin:10px 0 2px;font-size:15px;min-height:48px}\n.soft{background:var(--tint);color:var(--accent)}\n.wide,.danger{width:100%}\n.danger,.error,.warning{color:var(--red)}\n#message:not(:empty){background:var(--tint);color:var(--accent);position:sticky;z-index:2;top:6px;border-radius:13px;padding:11px 14px;font-weight:500}\n#message.error:not(:empty){background:var(--card);border:1px solid var(--red);color:var(--red)}\n#tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,560px);padding:6px 12px calc(6px + env(safe-area-inset-bottom));background:var(--card);display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);z-index:3}\n#tabs button{display:grid;justify-items:center;gap:3px;font-size:12px;font-weight:550;color:var(--muted);padding:5px 1px}\n#tabs button[aria-current]{color:var(--accent)}\n#tabs svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}\n.hero{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 110% 120%,#0785ab 0%,transparent 55%),linear-gradient(118deg,#101c39,#203e86 88%);color:white;border-radius:23px;padding:20px 19px;margin-bottom:14px}\n#waves{position:absolute;right:-2px;top:0;height:100%;width:55%;opacity:.65;z-index:-1}\n.hero span,.hero p{font-size:13px;color:#d7e5ff}\n.hero h2{margin:9px 0 0;max-width:90%;font-size:23px;text-shadow:0 1px 5px #10245366}\n.hero p{margin:3px 0 15px}\n.hero button{background:#ffffff20;border:1px solid #ffffff40;color:white;padding:0 14px}\n#home>.row{padding:0 4px}\n#home .card{margin:4px 0 14px}\n.stats{display:grid;grid-template-columns:1fr 1.35fr 1fr;text-align:center;padding-inline:5px}\n.stats div+div{border-left:1px solid var(--line)}\n.stats b{display:block;font-size:21px;letter-spacing:-.5px;font-variant-numeric:tabular-nums;margin-top:3px;overflow-wrap:anywhere}\n.rows{padding-block:2px}\n.list-item,.account{padding:13px 0;text-align:left}\n.list-item+.list-item,.account+.account,#controls label+label{border-top:1px solid var(--line)}\n.list-item>*,.account>*{min-width:0;overflow-wrap:anywhere}\n.list-item span{font-size:14px;flex:1}.list-item small{max-width:62%;text-align:right}\n.account{width:100%;border-radius:0;color:var(--ink);font-size:15px}\n.account>span{flex:1}.account small{display:block;font-weight:400;margin-top:2px}\n.account i{background:var(--tint);color:var(--accent);width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font:700 14px system-ui;flex:none}\n.account i[data-brand=openai]{background:#143e3b;color:#8df6d0}\n.account i[data-brand=claude]{background:#ffebe1;color:#ad4620}\n.account i[data-brand=gemini]{background:#eae3ff;color:#6541bc}\n.account i[data-brand=custom]{background:var(--bg);color:var(--muted)}\n.account:after{content:'›';color:var(--muted);font-size:21px;font-weight:400}\n#accountList h3{font-size:13px;color:var(--muted);margin:18px 4px 6px}\n#accountList .card{margin-top:6px}\n#keys #name{font-size:18px}\n#privacy summary,summary{font-size:14px;color:var(--accent);padding:6px 0;font-weight:550}\n#keyStatus.ready,#finish h2{color:var(--green)}\n#catalogList{max-height:205px;overflow:auto}\n#controls{padding-block:3px}\n#controls label{margin:0;padding:14px 0}#controls small{display:block;font-weight:400}#controls select{font-weight:400}\n#activity .list-item{align-items:flex-start;flex-direction:column;gap:4px}\n#activity small{max-width:100%;text-align:left}\n#settings label:first-child{margin-top:0}\n#settings h3{margin-top:12px}\n.about{text-align:center}.about .avatar{margin:auto}\n@media(max-width:355px){main{padding-inline:11px}.card{padding-inline:12px}h2{font-size:20px}.stats small{font-size:12px}}\n.sb-address {\n  container-type:inline-size;\n  background:var(--base,var(--card));\n  border:1px solid var(--rule,var(--line));\n  border-radius:16px;\n  color:var(--soft,var(--muted));\n  margin:14px 0 10px;\n  padding:14px 11px;\n  text-align:center;\n  font-size:13px;\n}\n.sb-url {\n  -webkit-user-select:all;\n  user-select:all;\n  color:var(--ink);\n  font-size:clamp(16px,5.1vw,23px);\n  font-size:clamp(16px,7.7cqw,23px);\n  font-weight:700;\n  letter-spacing:-.03em;\n  line-height:1.35;\n  margin:4px 0 12px;\n  overflow-wrap:anywhere;\n}\n.sb-actions {display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}\n.sb-actions .local,.sb-actions button {\n  display:grid;\n  place-items:center;\n  font-size:14px;\n  font-weight:600;\n  line-height:1.25;\n  margin:0;\n  min-height:44px;\n  padding:6px 2px;\n  border:1px solid var(--accent);\n  color:var(--accent);\n  border-radius:11px;\n}\n.sb-actions button {background:var(--primary,#305bdb);color:white;border-color:transparent}\n.sb-address [role=status]:not(:empty) {color:var(--accent);margin-top:8px}\n\n#progress {\n  --track:var(--rule,var(--line));\n  --success:#14764e;\n  display:grid;\n  grid-template-columns:repeat(5,1fr);\n  margin:0 0 20px;\n  padding:0;\n  list-style:none;\n  font-size:13px;\n  color:var(--soft,var(--muted));\n  text-align:center;\n}\n@media(prefers-color-scheme:dark){#progress{--success:#65ddb0}}\n#progress li{position:relative}\n#progress li+li:before {\n  content:\"\";\n  position:absolute;\n  height:3px;\n  left:calc(-50% + 17px);\n  right:calc(50% + 17px);\n  top:13px;\n  background:var(--track);\n  border-radius:2px;\n}\n#progress span {\n  display:grid;\n  place-items:center;\n  margin:0 auto 5px;\n  width:28px;\n  height:28px;\n  border:1px solid var(--track);\n  border-radius:50%;\n  background:var(--paper,var(--card));\n  font-weight:650;\n}\n#progress [aria-current]{font-weight:650;color:var(--accent)}\n#progress [aria-current] span{color:white;background:#305bdb;border-color:transparent}\n#progress .complete{color:var(--success)}\n#progress .complete span{background:var(--success);color:var(--paper,var(--card));border-color:transparent;font-size:16px}\n#progress .complete+li:before{background:var(--success)}\n\n</style>\n<main>\n<header class=\"row\">\n  <div class=\"identity\"><div class=\"avatar\"><img src=\"/avatar.jpg\" alt=\"傲慢\"></div><div><h1>SiriBridge</h1><small>傲慢 · 本机设置</small></div></div>\n  <span class=\"badge\" id=\"tag\">连接中</span>\n</header>\n<ol id=\"progress\" aria-label=\"设置进度\" hidden></ol>\n<p id=\"message\" role=\"status\">正在读取本机设置…</p>\n<div id=\"panel\" hidden>\n<section id=\"home\" hidden>\n  <div class=\"hero\">\n    <svg viewBox=\"0 0 180 120\" aria-hidden=\"true\" id=\"waves\"></svg>\n    <span>默认对话</span>\n    <h2 id=\"currentModel\" tabindex=\"-1\"></h2>\n    <p id=\"currentAccount\"></p>\n    <button data-page=\"models\">更换模型　›</button>\n  </div>\n  <div class=\"row\"><h3>今日用量</h3><button id=\"reload\">刷新</button></div>\n  <div class=\"card stats\">\n    <div><small>成功请求</small><b id=\"calls\"></b></div>\n    <div><small>已知 Tokens</small><b id=\"tokens\"></b></div>\n    <div><small>生成图片</small><b id=\"images\"></b></div>\n  </div>\n  <div class=\"row\"><h3>已开启的功能</h3><button data-page=\"models\">管理</button></div>\n  <div id=\"active\" class=\"card rows\"></div>\n  <div class=\"row\"><h3>最近请求</h3><small>近 10 分钟</small></div>\n  <div class=\"card rows\" id=\"activity\"></div>\n  <details class=\"card\"><summary>怎么用 Siri 测试？</summary>\n    <p>说「让千问测试插件」可验证本机运行状态。说「让千问测试模型」会实际调用对话 API，可能计费。</p>\n    <p>也可以在「服务商」选择一个账户，点「测试连接」。</p>\n  </details>\n</section>\n<section id=\"accounts\" hidden>\n  <div class=\"row\"><h2 tabindex=\"-1\">服务商</h2><button id=\"add\">＋ 添加账户</button></div>\n  <p id=\"accountIntro\"></p>\n  <div class=\"card\" id=\"newAccount\" hidden>\n    <h3>添加独立账户</h3>\n    <label for=\"providerType\">服务商</label><select id=\"providerType\"></select>\n    <label for=\"nickname\">账户备注</label><input id=\"nickname\" maxlength=\"24\" placeholder=\"例如 工作、个人、备用\" autocomplete=\"off\">\n    <p>一把密钥对应一个账户。自定义接口也可以添加多份。请勿将密钥填入备注。</p>\n    <div class=\"row\"><button id=\"cancelAdd\">取消</button><button id=\"create\">继续填写 API Key →</button></div>\n  </div>\n  <div id=\"accountList\"></div>\n  <button id=\"continueModels\" class=\"action\" disabled>下一步 · 选择模型 →</button>\n</section>\n<section id=\"keys\" hidden>\n  <div class=\"row\"><button data-page=\"accounts\">‹ 所有服务商</button><button id=\"rename\">修改备注</button></div>\n  <div class=\"card\">\n    <div class=\"row\"><h2 id=\"name\" tabindex=\"-1\"></h2><span id=\"badge\" class=\"badge\"></span></div>\n    <p id=\"customSummary\" hidden></p>\n    <div id=\"entry\">\n      <div id=\"customFields\" hidden>\n        <label for=\"format\">接口格式</label>\n        <select id=\"format\"><option value=\"chat\">OpenAI · Chat Completions</option><option value=\"responses\">OpenAI · Responses</option></select>\n        <label for=\"base\">接口基础地址（Base URL）</label>\n        <input id=\"base\" type=\"url\" placeholder=\"https://你的域名/v1\" maxlength=\"512\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\">\n        <p>保留版本路径，不要加 /chat/completions 或 /responses。需支持 /models，仅用于对话和写作。请使用该地址的专用密钥。</p>\n      </div>\n      <label for=\"key\">API Key</label>\n      <input id=\"key\" aria-describedby=\"privacy\" type=\"password\" autocomplete=\"off\" autocorrect=\"off\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"2048\" placeholder=\"在这里粘贴完整 API Key\">\n    </div>\n    <div id=\"privacy\">\n      <p>密钥保存在当前客户端，不上传给插件作者或下载站。读取列表和调用时会发给对应的模型服务商。</p>\n      <details><summary>密钥如何保存？</summary><p>密钥明文保存在本机脚本存储中，未使用系统钥匙串。其他能访问存储的脚本或调试工具可能读到密钥。请使用专用低额度密钥，勿分享日志或备份。</p></details>\n    </div>\n    <button id=\"saveKey\" class=\"action\">保存并读取模型</button>\n    <div class=\"row\" id=\"manage\"><button id=\"replace\">更换密钥</button><button id=\"toggle\"></button></div>\n    <button id=\"delete\" class=\"danger\">移除密钥</button>\n  </div>\n  <div class=\"card\" id=\"catalogCard\">\n    <div class=\"row\"><h3>账户模型</h3><button id=\"refresh\">刷新模型</button></div>\n    <p id=\"time\"></p>\n    <div id=\"modelBrowser\" hidden>\n      <input type=\"search\" id=\"search\" placeholder=\"搜索已读取的型号\" aria-label=\"搜索模型\">\n      <div id=\"catalogList\" class=\"rows\"></div>\n      <label for=\"probeModel\">测试用对话模型</label>\n      <select id=\"probeModel\"></select>\n      <button id=\"probe\" class=\"soft\">测试连接</button>\n      <p>测试会发送一句固定的简短请求，可能计费。不会发送聊天记录。</p>\n    </div>\n  </div>\n  <p id=\"keyStatus\"></p>\n  <button id=\"nextModels\" class=\"action\" disabled>下一步 · 选择模型 →</button>\n  <button class=\"wide\" data-page=\"accounts\">添加或管理其他账户</button>\n</section>\n<section id=\"models\" hidden>\n  <div class=\"row\"><button id=\"backKeys\" data-page=\"accounts\">‹ 管理账户</button><button id=\"reset\">恢复默认选项</button></div>\n  <h2 tabindex=\"-1\">功能与模型</h2>\n  <p id=\"modelIntro\"></p>\n  <div class=\"card\" id=\"controls\"></div>\n  <p id=\"modelStatus\" role=\"status\"></p>\n  <button id=\"choose\" class=\"action\" disabled>保存并完成配置</button>\n  <button id=\"disableAll\" hidden>保存并停用模型</button>\n</section>\n<section id=\"finish\" hidden>\n  <div class=\"card\">\n    <h2 tabindex=\"-1\">✓ 配置已保存</h2>\n    <div id=\"summary\" class=\"rows\"></div>\n    <h3>先做本机检查</h3>\n    <p>说「让千问测试插件」，看到版本号和四位校验码就说明插件已运行。这一步不调用模型。</p>\n    <p id=\"chatTest\">说「让千问测试模型」验证对话 API，可能计费。再试试「让千问用一句话解释潮汐」。</p>\n    <div id=\"tips\"></div>\n    <button id=\"enter\" class=\"action\">进入首页 →</button>\n  </div>\n</section>\n<section id=\"settings\" hidden>\n  <h2 tabindex=\"-1\">设置</h2>\n  <div class=\"card\">\n    <label for=\"theme\">外观</label><select id=\"theme\"><option value=\"system\">跟随系统</option><option value=\"light\">浅色</option><option value=\"dark\">深色</option></select>\n    <h3>提示词</h3>\n    <p>留空沿用原设置。请勿在提示词中填写密钥或个人信息。</p>\n    <label for=\"pChat\">对话</label><textarea id=\"pChat\" maxlength=\"1000\" rows=\"2\" placeholder=\"例如，先给结论，再解释原因\"></textarea>\n    <label for=\"pCompose\">写作工具</label><textarea id=\"pCompose\" maxlength=\"1000\" rows=\"2\" placeholder=\"例如，保留原文的语气和段落\"></textarea>\n    <label for=\"pVision\">视觉识别</label><textarea id=\"pVision\" maxlength=\"1000\" rows=\"2\" placeholder=\"例如，先描述主体，再说明画面细节\"></textarea>\n    <button id=\"savePrefs\" class=\"action\">保存设置</button>\n  </div>\n  <div class=\"card\"><h3>本机记录</h3>\n    <p>清除对话记忆、临时切换、待确认绘图、图片缓存、最近请求和今日统计。保留账户、密钥、模型和提示词。</p>\n    <button id=\"clear\" class=\"danger\">清除本机记录</button>\n  </div>\n  <div data-local-address></div>\n  <div class=\"card about\"><div class=\"avatar\"><img src=\"/avatar.jpg\" alt=\"傲慢\"></div><h3>SiriBridge</h3>\n    <p>傲慢 · Aoman · 0.1.0-beta.13</p><p id=\"edition\"></p>\n    <small>基于 baby (Yu9191) 的 siri-llm · MIT</small>\n  </div>\n</section>\n</div>\n<nav id=\"tabs\" aria-label=\"主导航\" hidden>\n  <button data-page=\"home\"><svg viewBox=\"0 0 24 24\"><path d=\"M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z\"/></svg>首页</button>\n  <button data-page=\"accounts\"><svg viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"6\" rx=\"2\"/><rect x=\"3\" y=\"14\" width=\"18\" height=\"6\" rx=\"2\"/><path d=\"M7 7h1m-1 10h1\"/></svg>服务商</button>\n  <button data-page=\"models\"><svg viewBox=\"0 0 24 24\"><path d=\"M3 7h9m5 0h4M3 17h4m5 0h9\"/><circle cx=\"14.5\" cy=\"7\" r=\"2.5\"/><circle cx=\"9.5\" cy=\"17\" r=\"2.5\"/></svg>功能</button>\n  <button data-page=\"settings\"><svg viewBox=\"0 0 24 24\"><path d=\"M10 2h4l1 3 2 1 3-.4 2 3.6-2 2v2l2 2-2 3.6-3-.6-2 1-1 3h-4l-1-3-2-1-3 .6-2-3.6 2-2v-2l-2-2L4 5.6 7 6l2-1Z\"/><circle cx=\"12\" cy=\"12\" r=\"3.3\"/></svg>设置</button>\n</nav>\n</main>\n<script>\n'use strict';\n// The only copy target is the fixed public address, never a form value or location.\n(() => {\n  const url = 'https://siribridge.invalid/';\n  for (const element of document.querySelectorAll('a.local[href=\"' + url + '\"], [data-local-address]')) {\n    const link = element.matches('a');\n    const card = document.createElement('div');\n    card.className = 'sb-address';\n    element.replaceWith(card);\n    const title = document.createElement('div');\n    title.textContent = link ? '本机设置网址 · 启用后用 Safari 打开' : '本机设置网址';\n    const address = document.createElement('div');\n    address.className = 'sb-url';\n    address.dir = 'ltr';\n    address.textContent = url;\n    const actions = document.createElement('div');\n    actions.className = 'sb-actions';\n    if (link) {\n      element.textContent = '配置 API Key ↗';\n      actions.append(element);\n    }\n    const button = document.createElement('button');\n    button.type = 'button';\n    button.textContent = '复制网址';\n    const status = document.createElement('div');\n    status.setAttribute('role', 'status');\n    actions.append(button);\n    card.append(title, address, actions, status);\n    let timer;\n    button.addEventListener('click', async () => {\n      clearTimeout(timer);\n      status.textContent = '';\n      try {\n        await navigator.clipboard.writeText(url);\n        button.textContent = '已复制 ✓';\n        status.textContent = link ? '已复制，请粘贴到 Safari 地址栏。' : '已复制本机设置网址。';\n        timer = setTimeout(() => {\n          button.textContent = '复制网址';\n          status.textContent = '';\n        }, 3000);\n      } catch {\n        button.textContent = '复制网址';\n        status.textContent = '请长按上方网址，选择「复制」。';\n        const range = document.createRange();\n        range.selectNodeContents(address);\n        const selection = window.getSelection();\n        if (selection) {\n          selection.removeAllRanges();\n          selection.addRange(range);\n        }\n      }\n    });\n  }\n})();\n\n// Both sites render the same tracker, without sharing state across origins.\nfunction showProgress(step) {\n  const progress = document.getElementById('progress');\n  progress.replaceChildren();\n  for (const [i, label] of ['客户端','安装','密钥','模型','完成'].entries()) {\n    const n = i + 1;\n    const done = n < step || step === 5;\n    const item = document.createElement('li');\n    const mark = document.createElement('span');\n    mark.setAttribute('aria-hidden', 'true');\n    mark.textContent = done ? '✓' : n;\n    item.append(mark, label);\n    if (done) item.className = 'complete';\n    if (n === step) item.setAttribute('aria-current','step');\n    item.setAttribute('aria-label', label + (done ? '，已完成' : ''));\n    progress.append(item);\n  }\n  progress.hidden = false;\n}\n\nconst el=id=>document.getElementById(id);\nlet current,busy=false,page='',onboarding=true;\nconst activeAccount=()=>current.providers.find(p=>p.id===current.id);\nconst liveOptions=field=>current.controls.find(c=>c.field===field)?.options.filter(o=>o.live) || [];\nconst accountModels=field=>liveOptions(field).filter(o=>o.value.startsWith(current.id+'/'));\nconst modelID=value=>value.slice(value.indexOf('/')+1);\nconst node=(tag,text,style)=>{\n  const item=document.createElement(tag);\n  if (text!==undefined) item.textContent=text;\n  if (style) item.className=style;\n  return item;\n};\nfunction row(title,text) {\n  const item=node('div',undefined,'list-item');\n  item.append(node('span',title),node('small',text));\n  return item;\n}\nfunction notify(text='',bad=false) {\n  el('message').textContent=text;\n  el('message').classList.toggle('error',bad);\n}\nfunction show(next) {\n  if (page==='keys' && next!==page) {\n    if (el('key').value && !confirm('离开会清空尚未保存的密钥，继续吗？')) return;\n    renderKeys(current);\n    keyGate();\n  }\n  page=next;\n  notify();\n  el('newAccount').hidden=true;\n  for (const view of document.querySelectorAll('#panel > section')) view.hidden=view.id!==page;\n  if (onboarding) showProgress(page==='models'?4:page==='finish'?5:3);\n  el('progress').hidden=!onboarding;\n  el('tabs').hidden=onboarding;\n  for (const tab of el('tabs').children) {\n    if (tab.dataset.page===(page==='keys'?'accounts':page)) tab.setAttribute('aria-current','page');\n    else tab.removeAttribute('aria-current');\n  }\n  el(page).querySelector('h2').focus({preventScroll:true});\n  window.scrollTo(0,0);\n}\nfor (const button of document.querySelectorAll('button[data-page]')) button.onclick=()=>show(button.dataset.page);\nfor (let i=0;i<21;i++) {\n  const path=document.createElementNS(el('waves').namespaceURI,'path');\n  path.setAttribute('fill','none');\n  path.setAttribute('stroke',i%3?'#a79aff':'#6be6fd');\n  path.setAttribute('stroke-width','.85');\n  path.setAttribute('d','M0 '+(70+i)+' C65 '+(95-i*3)+' 94 '+(-60+i*6)+' 132 '+(50+i)+' S180 '+(95-4*i)+' 200 48');\n  el('waves').append(path);\n}\nfunction renderHome(state) {\n  const chat=state.controls.find(c=>c.field==='chatRoute');\n  const option=state.active && chat.options.find(o=>o.live && o.value===chat.selected);\n  el('currentModel').textContent=option?modelID(option.value):!state.approved?'待保存配置':chat.pending?'待选择模型':'文字问答已关闭';\n  el('currentAccount').textContent=option?state.providers.find(p=>p.id===option.value.split('/')[0]).name:\n    state.active?'其他功能可独立使用':'在服务商中配置 API Key';\n  const total=field=>state.usage.reduce((n,r)=>n+(r[field]||0),0);\n  for (const field of ['calls','tokens','images']) el(field).textContent=total(field).toLocaleString('zh-CN');\n  el('active').replaceChildren();\n  for (const c of state.controls) {\n    if (!state.approved || (c.selected==='off' && !c.pending)) continue;\n    const item=c.options.find(o=>o.value===c.selected);\n    const missing=c.pending || (c.selected==='inherit' && !c.options.some(o=>o.live && o.value===chat.selected));\n    el('active').append(row(c.title,missing?'待重新选择':item.label));\n  }\n  if (!el('active').childElementCount) el('active').append(node('p','暂无已开启的功能。'));\n  el('activity').replaceChildren();\n  for (const a of state.recent) {\n    const time=new Date(a.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});\n    el('activity').append(row([a.feature,a.provider,a.model].join(' · '),\n      [time,a.result,a.ms+' ms',a.tokens!=null?a.tokens+' tokens':''].filter(Boolean).join(' · ')));\n  }\n  if (!state.recent.length) el('activity').append(node('p','暂无请求记录。这里仅显示状态和用量。'));\n}\nfunction renderAccounts(state) {\n  el('accountIntro').textContent=state.guided?'简明版仅显示所选服务商。可分别添加多个账户，跨服务商请安装完整版。':\n    '点服务商填写 API Key。同一家可添加多个账户，每项功能都能单独选用。';\n  el('providerType').replaceChildren(...state.providers.filter(p=>p.id===p.type)\n    .map(p=>new Option(p.name.split(' · ')[0],p.type)));\n  el('accountList').replaceChildren();\n  const groups=new Map([['已启用',[]],['待配置',[]],['已停用',[]]]);\n  for (const p of state.providers) {\n    const group=!p.enabled?'已停用':p.count?'已启用':'待配置';\n    const button=node('button',undefined,'account');\n    button.dataset.account=p.id;\n    const icon=node('i',({openai:'O',claude:'A',gemini:'G',deepseek:'D',custom:'＋'})[p.type]);\n    icon.dataset.brand=p.type;\n    const info=node('span',p.name);\n    info.append(node('small',!p.enabled?'已停用 · 点击管理':p.count?p.count+' 个型号':p.hasKey?'密钥已保存 · 需刷新列表':'填写 API Key'));\n    button.append(icon,info);\n    button.onclick=()=>call('load',{id:p.id},'keys');\n    groups.get(group).push(button);\n  }\n  for (const [name,buttons] of groups) {\n    if (!buttons.length) continue;\n    const box=node('div',undefined,'card rows');\n    box.append(...buttons);\n    el('accountList').append(node('h3',name+' · '+buttons.length),box);\n  }\n}\nfunction catalog() {\n  const query=el('search').value.trim().toLowerCase();\n  const list=el('catalogList');\n  list.replaceChildren();\n  const text=accountModels('chatRoute');\n  for (const [label,options] of [['对话',text],['绘图',accountModels('imageRoute')]]) {\n    for (const o of options) {\n      const model=modelID(o.value);\n      if ((model+' '+o.label+' '+label).toLowerCase().includes(query)) list.append(row(model,label));\n    }\n  }\n  if (!list.childElementCount) list.append(node('p','没有匹配的型号。'));\n}\nfunction keyGate() {\n  const account=activeAccount();\n  const ready=current.providers.filter(p=>p.count);\n  const editing=!el('entry').hidden && (account.hasKey || !!el('key').value);\n  const valid=account.hasKey && account.enabled && !editing;\n  el('saveKey').hidden=el('entry').hidden;\n  el('refresh').disabled=busy || !valid;\n  el('probe').disabled=busy || !valid || !el('probeModel').value;\n  el('toggle').disabled=busy || editing;\n  el('nextModels').disabled=busy || !ready.length || editing;\n  el('continueModels').disabled=busy || !ready.length;\n  el('nextModels').textContent=el('continueModels').textContent=onboarding?'下一步 · 选择模型 →':'为功能分配模型 →';\n  el('keyStatus').classList.toggle('ready',!!ready.length && !editing);\n  el('keyStatus').textContent=editing?'请先保存或取消编辑。':ready.length?\n    '共 '+ready.length+' 个账户有可选模型，可一起用于不同功能。':'读取到可用型号后即可继续。';\n}\nfunction renderKeys(state) {\n  const p=activeAccount();\n  const custom=p.type==='custom';\n  el('name').textContent=p.name;\n  el('badge').textContent=!p.enabled?'已停用':p.hasKey?'已保存':'未设置';\n  el('badge').classList.toggle('ok',!!p.count);\n  el('customFields').hidden=!custom;\n  el('format').value=state.config?.api || 'chat';\n  el('base').value=state.config?.base || '';\n  el('key').value='';\n  el('key').placeholder=state.config?'同一地址留空可保留原密钥':'在这里粘贴 '+(custom?'专用':p.name)+' API Key';\n  el('customSummary').hidden=!state.config;\n  el('customSummary').textContent=state.config ? state.config.base+' · '+el('format').selectedOptions[0].textContent:'';\n  el('delete').hidden=!p.hasKey && p.id===p.type;\n  el('delete').textContent=p.id!==p.type?'删除账户':custom?'移除自定义接口':'移除密钥';\n  el('entry').hidden=p.hasKey;\n  el('manage').hidden=!p.hasKey;\n  el('replace').hidden=!p.enabled;\n  el('replace').textContent=custom?'编辑配置':'更换密钥';\n  el('toggle').textContent=p.enabled?'停用账户':'启用账户';\n  el('catalogCard').hidden=!p.hasKey || !p.enabled;\n  el('time').textContent=state.updated?'最近刷新 · '+new Date(state.updated).toLocaleString('zh-CN'):'尚无可选型号，请刷新列表或检查权限。';\n  el('modelBrowser').hidden=!p.count;\n  el('search').value='';\n  const text=accountModels('chatRoute');\n  el('probeModel').replaceChildren(...text.map(o=>new Option(modelID(o.value),modelID(o.value))));\n  el('probeModel').parentElement.querySelector('label').hidden=el('probeModel').hidden=el('probe').hidden=!text.length;\n  catalog();\n}\nfunction summary(state) {\n  const tips={\n    composeRoute:'打开备忘录的写作工具，选择「创作」，试着写一封邀请函。',\n    visionRoute:'用一张不含隐私的照片，询问画面里有什么。',\n    pdfRoute:'选一份简短 PDF，让千问总结主要内容。',\n    imageRoute:'说「让千问画一只猫」。核对提示后再确认绘图，生成图片单独计费。',\n    webRoute:'说「让千问联网搜索今天的科技新闻」。搜索可能单独计费。',\n    memoryRoute:'说「让千问清除插件记录」可以清除对话记忆及本机使用记录。'\n  };\n  el('summary').replaceChildren();\n  el('tips').replaceChildren();\n  for (const c of state.controls) {\n    const option=c.options.find(o=>o.value===c.selected);\n    if (!option || c.selected==='off') continue;\n    el('summary').append(row(c.title,option.label));\n    if (tips[c.field]) {\n      const tip=document.createElement('p');\n      tip.textContent=tips[c.field];\n      el('tips').append(tip);\n    }\n  }\n  el('chatTest').hidden=state.controls.find(c=>c.field==='chatRoute').selected==='off';\n}\nfunction hints() {\n  const chat=el('controls').querySelector('[name=chatRoute]').value;\n  let problem='',active=false;\n  for (const select of el('controls').querySelectorAll('select')) {\n    if (!select.value && !problem) problem='请为待选择的功能选一个型号，或选择「关闭」。';\n    if (select.value.includes('/')) active=true;\n    const inherit=select.querySelector('option[value=inherit]');\n    if (!inherit) continue;\n    const compatible=!!chat && chat!=='off' && [...select.options].some(o=>o.value===chat);\n    inherit.disabled=!compatible;\n    select.parentElement.querySelector('.warning').textContent=\n      select.value==='inherit' && !compatible?'请先选兼容的默认对话模型，或为此项单独选择。':'';\n    if (select.value==='inherit' && !compatible) problem='请检查跟随默认模型的功能。';\n  }\n  el('choose').textContent=onboarding?'保存并完成配置':'保存功能设置';\n  el('choose').disabled=busy || !!problem || !active;\n  el('disableAll').hidden=!!problem || active || !Object.keys(choices()).length;\n  el('modelStatus').textContent=problem || (active?'保存后下次请求生效。':'请至少选择一个可用型号。');\n}\nfunction renderControls(state,draft) {\n  el('modelIntro').textContent=state.providers.some(p=>p.count)?'按账户选择模型，保存后生效。关闭记忆会清空历史，变更绘图模型会作废待确认订单。':'请先到「服务商」添加账户并读取模型。';\n  const ready=state.controls.some(c=>c.options.some(o=>o.live));\n  el('controls').replaceChildren();\n  for (const c of state.controls) {\n    const label=document.createElement('label'), select=document.createElement('select');\n    label.textContent=c.title;\n    select.name=c.field;\n    label.hidden=!ready;\n    const empty=c.field!=='memoryRoute' && !c.options.some(o=>o.live);\n    if (empty && !c.pending && c.selected==='off') {\n      select.dataset.empty='true';\n      select.disabled=true;\n    }\n    if (c.pending) {\n      const placeholder=new Option('待选择','');\n      placeholder.disabled=true;\n      select.add(placeholder);\n    }\n    const groups=new Map();\n    for (const o of c.options) {\n      if (!o.live) {select.add(new Option(o.label,o.value));continue;}\n      const slot=o.value.split('/')[0];\n      if (!groups.has(slot)) {\n        const group=document.createElement('optgroup');\n        group.label=state.providers.find(p=>p.id===slot).name;\n        select.append(group);\n        groups.set(slot,group);\n      }\n      groups.get(slot).append(new Option(o.label,o.value));\n    }\n    const value=draft?.[c.field];\n    select.value=c.options.some(o=>o.value===value)?value:(c.pending?'':c.selected);\n    select.onchange=hints;\n    const help=document.createElement('small'), warn=document.createElement('small');\n    help.textContent=empty?'已读取的列表中没有适用的型号。':c.description;\n    warn.className='warning';\n    label.append(select,help,warn);\n    el('controls').append(label);\n  }\n  el('reset').hidden=!ready || !state.controls.some(c=>c.selected!==c.base);\n}\n// Only send edited rows. A native change to an untouched task must survive an open tab.\nconst choices=()=>Object.fromEntries([...document.querySelectorAll('#controls select')]\n  .filter(x=>{\n    const field=current.controls.find(c=>c.field===x.name);\n    return x.value && (field.pending || field.selected!==x.value);\n  })\n  .map(x=>[x.name,x.value]));\nconst promptFields={chat:'pChat',compose:'pCompose',vision:'pVision'};\nfunction render(state,draft,action) {\n  const initial=!current;\n  current=state;\n  if (initial) onboarding=!state.seen;\n  if (initial || action==='preferences') {\n    const prefs=state.preferences;\n    document.documentElement.dataset.theme=el('theme').value=prefs.theme || 'system';\n    for (const [field,id] of Object.entries(promptFields)) el(id).value=prefs.prompts?.[field] || '';\n  }\n  el('tag').textContent=state.active?'已配置':'待配置';\n  el('tag').classList.toggle('ok',state.active);\n  el('edition').textContent=state.guided?'简明版 · 单一服务商':'完整版 · 多服务商';\n  renderAccounts(state);\n  renderKeys(state);\n  renderControls(state,draft);\n  renderHome(state);\n  el('panel').hidden=false;\n  if (initial) show(onboarding?'accounts':'home');\n}\nasync function call(action,data={},destination) {\n  if (busy) return;\n  if (page==='keys' && !['saveKey','remove','load'].includes(action) &&\n      (el('key').value || (current.hasKey && !el('entry').hidden))) return notify('请先保存或取消编辑。',true);\n  const draft=current?choices():{};\n  busy=true;\n  const id=data.id || current?.id;\n  let refreshAfterSave=false;\n  const inputs='button,select,input,textarea';\n  document.querySelectorAll(inputs).forEach(x=>x.disabled=true);\n  notify(action==='refresh'?'正在读取模型列表…':action==='probe'?'正在测试连接…':'处理中…');\n  try {\n    const res=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',\n      headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data,snapshot:current?.snapshot})});\n    if (!res.ok) throw Error();\n    const state=await res.json();\n    // Never carry a draft selection across a credential change, even when\n    // both services advertise the same model name.\n    const prior=current?.snapshot, next=state.snapshot;\n    if (prior && next) {\n      if (prior.version!==next.version || prior.profile!==next.profile) {\n        for (const field of Object.keys(draft)) delete draft[field];\n      }\n      const chat=draft.chatRoute || current.controls[0].selected;\n      for (const [field,value] of Object.entries(draft)) {\n        const slot=(value==='inherit' ? chat : value).split('/')[0];\n        if (prior.revisions[slot]!==next.revisions[slot]) delete draft[field];\n      }\n    }\n    if (state.error) {\n      if (['refresh','choose','probe','reset'].includes(action)) render(state,action==='choose'?null:draft,action);\n      notify(state.error,true);\n      return;\n    }\n    render(state,['choose','reset'].includes(action)?null:draft,action);\n    if (destination) show(destination);\n    if (action==='choose' && data.finish) {\n      if (!state.finished) return notify('配置已变化，请重新检查模型选择。',true);\n      if (onboarding) {\n        summary(state);\n        show('finish');\n        return;\n      }\n    }\n    refreshAfterSave=action==='saveKey';\n    notify(state.notice || ({reset:'已恢复默认选项。',saveKey:'密钥已保存。',choose:data.finish?'功能设置已保存。':'已保存，模型功能已关闭。',\n      remove:'账户密钥已移除。',refresh:'已更新该账户的模型列表。',clear:'本机记录已清除。',preferences:'设置已保存。'})[action]);\n  } catch {\n    notify('无法读取本机设置。检查代理连接和插件版本后重新打开此页。',true);\n  } finally {\n    busy=false;\n    document.querySelectorAll(inputs).forEach(x=>x.disabled=x.dataset.empty==='true');\n    if (current) {keyGate();hints();}\n  }\n  if (refreshAfterSave) return call('refresh');\n}\nel('add').onclick=()=>{\n  el('newAccount').hidden=false;\n  el('nickname').value='';\n  el('providerType').focus();\n};\nel('cancelAdd').onclick=()=>el('newAccount').hidden=true;\nel('create').onclick=()=>call('add',{id:el('providerType').value,label:el('nickname').value},'keys');\nel('rename').onclick=()=>{\n  const label=prompt('账户备注（请勿填写密钥）',activeAccount().label);\n  if (label!==null) call('rename',{label});\n};\nel('replace').onclick=()=>{\n  el('key').value='';\n  if (!el('entry').hidden) renderKeys(current);\n  else {\n    el('entry').hidden=false;\n    el('replace').textContent='取消编辑';\n  }\n  keyGate();\n};\nel('key').oninput=keyGate;\nel('delete').onclick=()=>{\n  if (confirm('删除该账户的密钥和模型列表？会一并清除会话记忆和待确认绘图。')) call('remove',{},'accounts');\n};\nel('toggle').onclick=()=>call('toggle',{enabled:!activeAccount().enabled});\nel('search').oninput=catalog;\nel('probe').onclick=()=>{\n  const model=el('probeModel').value;\n  if (model && confirm('使用 '+activeAccount().name+' 的 '+model+' 测试连接？将发送一次简短请求，可能计费。'))\n    call('probe',{model,confirm:true});\n};\nel('refresh').onclick=()=>call('refresh');\nel('reload').onclick=()=>call('load');\nel('nextModels').onclick=el('continueModels').onclick=()=>show('models');\nel('enter').onclick=()=>{onboarding=false;show('home')};\nel('choose').onclick=()=>call('choose',{values:choices(),finish:true});\nel('disableAll').onclick=()=>call('choose',{values:choices()});\nel('reset').onclick=()=>{if(confirm('恢复默认选项将暂停调用，清除记忆和待确认绘图。保留密钥，重新保存后启用。'))call('reset')};\nel('savePrefs').onclick=()=>call('preferences',{theme:el('theme').value,\n  prompts:Object.fromEntries(Object.entries(promptFields).map(([field,id])=>[field,el(id).value]))});\nel('clear').onclick=()=>{if (confirm('清除全部本机使用记录和缓存？密钥与功能设置会保留。'))call('clear')};\nel('saveKey').onclick=()=>{\n  const key=el('key').value.trim();\n  if (activeAccount().type==='custom') {\n    const base=el('base').value.trim(), api=el('format').value;\n    if (!base || (!key && !current.config)) return notify('请填写 HTTPS 基础地址和专用密钥。',true);\n    if (!confirm('请确认自定义服务地址为 '+base+' 。保存后会立即向该服务发送专用密钥，读取模型列表。更换服务或密钥后请重新选择模型。')) return;\n    el('key').value='';\n    return call('saveKey',{base,api,key,revision:current.config?.revision});\n  }\n  if (!key) return notify('请先粘贴 API 密钥。',true);\n  if (current.hasKey && !confirm('更换后需重新选择此账户的模型，并会清除会话记忆和待确认绘图。继续吗？')) return;\n  el('key').value='';\n  call('saveKey',{key});\n};\nwindow.addEventListener('pagehide',()=>{el('key').value=''});\ncall('load');\n</script></html>",200,true);
         const h={};
         for (const [k,v] of Object.entries($request.headers||{})) h[k.toLowerCase()]=v;
         if ($request.url!==ORIGIN+'/settings' || $request.method!=='POST' || h.origin!==ORIGIN ||
@@ -2392,8 +2532,13 @@ script-providers:
           const provider=PROVIDERS[kindOf(slot)];
           return (provider.label || provider.name)+(index[slot]?.label?' · '+index[slot].label:'');
         };
+        function snapshot() {
+          const revisions=Object.fromEntries(available.map(slot=>[slot,accountRevision(slot)]));
+          const saved=read(routeSlot(opts));
+          return {profile:routeSlot(opts),version:saved ? saved.$version ?? 'legacy' : null,revisions};
+        }
         function controls() {
-          const saved=savedRoutes(opts);
+          const saved=savedRoutes(opts) || {};
           const lists=Object.fromEntries(available.map(i=>[i,modelCatalog(i)]));
           const result=[];
           for (const [field,spec] of Object.entries(PICKS)) {
@@ -2425,18 +2570,22 @@ script-providers:
           const account=kindOf(id)==='custom' && customAccount(id);
           const config=account ? {base:account.base,api:account.api,revision:account.revision} : undefined;
           const fields=controls();
-          const active=fields.some(c=>c.options.some(o=>o.live && o.value===c.selected));
+          const approved=!!read(routeSlot(opts));
+          const active=approved && fields.some(c=>c.options.some(o=>o.live && o.value===c.selected));
           const providers=available.map(slot=>{
             const list=modelCatalog(slot);
             return {id:slot,type:kindOf(slot),name:accountName(slot),label:index[slot]?.label || '',
               hasKey:!!accountKey(slot),enabled:accountEnabled(slot),count:(list?.chat.length||0)+(list?.image.length||0)};
           });
-          const seen=!!read('setup.'+routeSlot(opts)) || (active && !!read(routeSlot(opts)));
-          return respond({id,config,finished,notice,providers,active,seen,guided:!!opts.guided,
+          const seen=!!read('setup.'+routeSlot(opts)) || approved;
+          return respond({id,config,snapshot:snapshot(),finished,notice,providers,approved,active,seen,guided:!!opts.guided,
             hasKey:!!accountKey(id),controls:fields,updated:modelCatalog(id)?.at,error,
             usage:totals().rows,recent:recentActivity(),preferences:read('preferences') || {}});
         }
         if (req.action==='load') return state();
+        if (['choose','probe','reset'].includes(req.action) &&
+            JSON.stringify(req.snapshot)!==JSON.stringify(snapshot()))
+          return state('账户或功能已变化，请核对当前账户和型号后重新选择。');
         if (req.action==='preferences') {
           if (!['system','light','dark'].includes(req.theme)) return state('请选择外观。');
           const prompts={};
@@ -2464,6 +2613,7 @@ script-providers:
         }
         if (req.action==='toggle') {
           if (typeof req.enabled!=='boolean' || !accountKey(id)) return state('请先添加密钥。');
+          if (!req.enabled && pendingDrawing()?.provider===id && !save('pending',null)) return state('无法取消待确认绘图。');
           index[id]={...index[id],disabled:!req.enabled};
           if (!save('accounts',index)) return state('账户保存失败。');
           return state();
@@ -2475,11 +2625,12 @@ script-providers:
           const issue=route && routeProblem(route,'chat');
           if (!route || issue) return state(issue || '账户不可用。');
           const request=makeRequest(route,{probe:true,prior:[],media:[]});
-          const start=Date.now();
+          const start=Date.now(), records=read('recordsVersion');
           request.timeout=25;
           return $httpClient.post(request,(err,res,raw)=>{
+            if (read('recordsVersion')!==records) return state('已清除记录，本次测试结果已丢弃。');
             if (accountKey(id)!==route.key || !accountEnabled(id) ||
-                (custom && customAccount(id)?.revision!==route.revision)) return state('账户已变更，请重新测试。');
+                accountRevision(id)!==route.revision) return state('账户已变更，请重新测试。');
             const status=Number(res?.status ?? res?.statusCode);
             const entry={provider:route.name,feature:'测试连接',model:route.model,at:Date.now(),ms:Date.now()-start};
             try {
@@ -2499,7 +2650,7 @@ script-providers:
         }
         if (req.action==='refresh') {
           const account=custom?customAccount(id):null;
-          const key=custom ? account?.key : read(keySlot);
+          const key=accountKey(id);
           if (!key) return state('请先保存密钥。');
           if (!accountEnabled(id)) return state('请先启用该账户。');
           return refreshModels(id,key,state,account);
@@ -2522,7 +2673,7 @@ script-providers:
             if (req.model) return state('请刷新列表后在下一步选择型号。');
             if (base.includes(key)) return state('请勿将密钥写入地址。');
             const same=prior && base===prior.base && api===prior.api && key===prior.key;
-            const revision=same?prior.revision:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+            const revision=same?prior.revision:changeStamp();
             const account={base,api,key,revision};
             if (same) return state(save(keySlot,account)?undefined:'配置写入失败。');
             // Store endpoint and key together. A failed write cannot pair a new URL with a previous key.
@@ -2531,9 +2682,11 @@ script-providers:
             if (slots.some(i=>kindOf(i)==='custom' && accountKey(i)===key)) return state('请勿复用自定义接口的密钥。');
             const problem=routeProblem({id:type,name:p.name,model:DEFAULTS[type],key},'chat',true);
             if (problem || key.length>2048) return state(problem || '密钥过长。');
+            if (key===accountKey(id)) return state();
+            key={key,revision:changeStamp()};
           }
           // A new account must not inherit the previous conversation or pending order.
-          if (![save('voice',null),save('history',null),save('pending',null),save('choice.'+id,null),
+          if (![save('memoryVersion',changeStamp()),save('voice',null),save('history',null),save('pending',null),save('choice.'+id,null),
               save('models.'+id,null)].every(Boolean) || !save(keySlot,key)) return state('本机写入失败，请重新检查。');
           if (remove && index[id]) {
             delete index[id];
@@ -2545,38 +2698,51 @@ script-providers:
           }
           return state();
         }
-        if (req.action==='reset') return state(save(routeSlot(opts),null)?undefined:'无法恢复默认选项。');
+        function invalidateTransient(memory,image) {
+          if (memory && (!save('memoryVersion',changeStamp()) || !save('history',null))) return false;
+          return !image || save('pending',null);
+        }
+        if (req.action==='reset') {
+          if (!invalidateTransient(true,true) || !save('voice',null) || !save(routeSlot(opts),null))
+            return state('无法恢复默认选项。');
+          return state();
+        }
         if (req.action==='choose') {
-          const choices=savedRoutes(opts);
+          const choices=savedRoutes(opts) || {};
           const allowed=controls();
           if (!req.values || typeof req.values!=='object') return state('请检查所选功能。');
           for (const [field,value] of Object.entries(req.values)) {
             const control=allowed.find(c=>c.field===field);
             if (!control?.options.some(o=>o.value===value)) return state('请选择列表中的模型。');
-            if (value==='inherit') {
-              const chat=req.values.chatRoute ?? allowed.find(c=>c.field==='chatRoute').selected;
-              if (!control.options.some(o=>o.live && o.value===chat)) return state('默认对话模型不支持此功能，请单独选模型。');
-            }
             if (value===opts[field]) delete choices[field];
-            else choices[field]={base:opts[field],value,revision:kindOf(value.split('/')[0])==='custom'?customAccount(value.split('/')[0])?.revision:undefined};
+            else choices[field]={base:opts[field],value};
           }
           // Re-check the complete selection against the current catalog, including
           // unchanged rows. Another tab may have replaced a key or refreshed the list.
-          if (req.finish===true) {
-            const value=c=>req.values[c.field] ?? (c.pending?'':c.selected);
-            const chat=value(allowed.find(c=>c.field==='chatRoute'));
-            let active=false;
-            for (const c of allowed) {
-              const selected=value(c);
-              if (!selected) return state('请为待选择的功能选择型号或关闭。');
-              if (selected==='inherit' && !c.options.some(o=>o.live && o.value===chat))
-                return state('默认对话模型不支持此功能，请单独选模型。');
-              if (c.options.some(o=>o.live && o.value===selected)) active=true;
+          const value=c=>req.values[c.field] ?? (c.pending?'':c.selected);
+          const chat=value(allowed.find(c=>c.field==='chatRoute'));
+          let active=false;
+          for (const c of allowed) {
+            const selected=value(c);
+            if (!selected) return state('请为待选择的功能选择型号或关闭。');
+            if (selected==='inherit' && !c.options.some(o=>o.live && o.value===chat))
+              return state('默认对话模型不支持此功能，请单独选模型。');
+            if (c.options.some(o=>o.live && o.value===selected)) {
+              active=true;
+              const slot=selected.split('/')[0];
+              // Pin even unchanged defaults to the credential the user reviewed.
+              choices[c.field]={base:opts[c.field],value:selected,revision:req.snapshot.revisions[slot]};
             }
-            if (!active) return state('请至少选择一个可用型号。');
           }
+          if (req.finish===true && !active) return state('请至少选择一个可用型号。');
+          if (active && req.finish!==true) return state('请确认并保存功能设置。');
+          const memory=choices.memoryRoute?.value ?? opts.memoryRoute;
+          const image=choices.imageRoute?.value ?? opts.imageRoute;
+          if (!invalidateTransient(memory!==resolved.memoryRoute,image!==resolved.imageRoute))
+            return state('无法清除旧记录，请重试。');
+          if (JSON.stringify(snapshot())!==JSON.stringify(req.snapshot)) return state('配置已变化，请重新选择。');
+          choices.$version=changeStamp();
           if (!save(routeSlot(opts),choices)) return state('设置保存失败。');
-          if (req.finish===true && !save('setup.'+routeSlot(opts),true)) return state('模型已保存，但向导状态保存失败。');
           return state(undefined,req.finish===true);
         }
         return respond({},400);

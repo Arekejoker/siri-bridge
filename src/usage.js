@@ -5,7 +5,15 @@ function today() {
 }
 function totals() {
   const value=read('usage');
-  if (value?.day===today() && Array.isArray(value.rows)) return value;
+  if (value?.day===today() && Array.isArray(value.rows)) {
+    const index=accountIndex();
+    for (const row of value.rows) {
+      if (!row.slot || !knownAccount(row.slot)) continue;
+      const label=index[row.slot]?.label;
+      row.name=PROVIDERS[kindOf(row.slot)].name+(label?' · '+label:'');
+    }
+    return value;
+  }
   if (value) save('usage',null);
   return {day:today(),rows:[]};
 }
@@ -28,11 +36,12 @@ function estimate(rates,model,count) {
 }
 function track(route,feature,count,rates) {
   const value=totals();
-  let row=value.rows.find(r=>r.name===route.name);
+  let row=value.rows.find(r=>r.slot===route.slot);
   if (!row) {
-    row={name:route.name,calls:0,tokens:0,missing:0,images:0,priced:0,cost:0};
+    row={slot:route.slot,name:route.name,calls:0,tokens:0,missing:0,images:0,priced:0,cost:0};
     value.rows.push(row);
   }
+  row.name=route.name;
   row.calls++;
   if (count.total===undefined) row.missing++;
   else row.tokens+=count.total;

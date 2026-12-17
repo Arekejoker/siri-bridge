@@ -50,15 +50,15 @@ for (let i=0;i<21;i++) {
 }
 function renderHome(state) {
   const chat=state.controls.find(c=>c.field==='chatRoute');
-  const option=chat.options.find(o=>o.live && o.value===chat.selected);
-  el('currentModel').textContent=option?modelID(option.value):chat.pending?'待选择模型':'文字问答已关闭';
+  const option=state.active && chat.options.find(o=>o.live && o.value===chat.selected);
+  el('currentModel').textContent=option?modelID(option.value):!state.approved?'待保存配置':chat.pending?'待选择模型':'文字问答已关闭';
   el('currentAccount').textContent=option?state.providers.find(p=>p.id===option.value.split('/')[0]).name:
     state.active?'其他功能可独立使用':'在服务商中配置 API Key';
   const total=field=>state.usage.reduce((n,r)=>n+(r[field]||0),0);
   for (const field of ['calls','tokens','images']) el(field).textContent=total(field).toLocaleString('zh-CN');
   el('active').replaceChildren();
   for (const c of state.controls) {
-    if (c.selected==='off' && !c.pending) continue;
+    if (!state.approved || (c.selected==='off' && !c.pending)) continue;
     const item=c.options.find(o=>o.value===c.selected);
     const missing=c.pending || (c.selected==='inherit' && !c.options.some(o=>o.live && o.value===chat.selected));
     el('active').append(row(c.title,missing?'待重新选择':item.label));
@@ -199,7 +199,7 @@ function hints() {
   el('modelStatus').textContent=problem || (active?'保存后下次请求生效。':'请至少选择一个可用型号。');
 }
 function renderControls(state,draft) {
-  el('modelIntro').textContent=state.providers.some(p=>p.count)?'选模型即启用。列表按账户分组，选择「关闭」可停用单项功能。':'请先到「服务商」添加账户并读取模型。';
+  el('modelIntro').textContent=state.providers.some(p=>p.count)?'按账户选择模型，保存后生效。关闭记忆会清空历史，变更绘图模型会作废待确认订单。':'请先到「服务商」添加账户并读取模型。';
   const ready=state.controls.some(c=>c.options.some(o=>o.live));
   el('controls').replaceChildren();
   for (const c of state.controls) {
@@ -280,16 +280,26 @@ async function call(action,data={},destination) {
   notify(action==='refresh'?'正在读取模型列表…':action==='probe'?'正在测试连接…':'处理中…');
   try {
     const res=await fetch('/settings',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
-      headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data})});
+      headers:{'Content-Type':'application/json','X-SiriBridge':'local'},body:JSON.stringify({action,id,...data,snapshot:current?.snapshot})});
     if (!res.ok) throw Error();
     const state=await res.json();
+    // Never carry a draft selection across a credential change, even when
+    // both services advertise the same model name.
+    const prior=current?.snapshot, next=state.snapshot;
+    if (prior && next) {
+      if (prior.version!==next.version || prior.profile!==next.profile) {
+        for (const field of Object.keys(draft)) delete draft[field];
+      }
+      const chat=draft.chatRoute || current.controls[0].selected;
+      for (const [field,value] of Object.entries(draft)) {
+        const slot=(value==='inherit' ? chat : value).split('/')[0];
+        if (prior.revisions[slot]!==next.revisions[slot]) delete draft[field];
+      }
+    }
     if (state.error) {
-      if (['refresh','choose','probe'].includes(action)) render(state,draft,action);
+      if (['refresh','choose','probe','reset'].includes(action)) render(state,action==='choose'?null:draft,action);
       notify(state.error,true);
       return;
-    }
-    if (action==='remove' || action==='saveKey') {
-      for(const [k,v] of Object.entries(draft)) if(v.startsWith(id+'/')) delete draft[k];
     }
     render(state,['choose','reset'].includes(action)?null:draft,action);
     if (destination) show(destination);
@@ -350,7 +360,7 @@ el('nextModels').onclick=el('continueModels').onclick=()=>show('models');
 el('enter').onclick=()=>{onboarding=false;show('home')};
 el('choose').onclick=()=>call('choose',{values:choices(),finish:true});
 el('disableAll').onclick=()=>call('choose',{values:choices()});
-el('reset').onclick=()=>{if(confirm('恢复当前版本的默认功能？密钥会保留。'))call('reset')};
+el('reset').onclick=()=>{if(confirm('恢复默认选项将暂停调用，清除记忆和待确认绘图。保留密钥，重新保存后启用。'))call('reset')};
 el('savePrefs').onclick=()=>call('preferences',{theme:el('theme').value,
   prompts:Object.fromEntries(Object.entries(promptFields).map(([field,id])=>[field,el(id).value]))});
 el('clear').onclick=()=>{if (confirm('清除全部本机使用记录和缓存？密钥与功能设置会保留。'))call('clear')};
@@ -364,7 +374,7 @@ el('saveKey').onclick=()=>{
     return call('saveKey',{base,api,key,revision:current.config?.revision});
   }
   if (!key) return notify('请先粘贴 API 密钥。',true);
-  if (current.hasKey && !confirm('更换密钥会清空此账户的列表缓存，并清除会话记忆和待确认绘图。继续吗？')) return;
+  if (current.hasKey && !confirm('更换后需重新选择此账户的模型，并会清除会话记忆和待确认绘图。继续吗？')) return;
   el('key').value='';
   call('saveKey',{key});
 };

@@ -23,7 +23,7 @@ function phone(mockCatalogs=true) {
   let time=1700000000000;
   const db = {};
   function run({script=main, template=script.argument, options={}, words='让千问你好', session='', ua='Siri (iPhone)', method='POST',raw,
-    body={input:[user(words)]}, urlOverride, code=200, error=null, result=say('你好👋'),badArgs=false,write=true}={}) {
+    body={input:[user(words)]}, urlOverride, code=200, error=null, result=say('你好👋'),badArgs=false,write=true,beforeReply}={}) {
     const {key=fake,deepseekKey,claudeKey,geminiKey,...argsOnly}=options;
     const vault={openai:key,deepseek:deepseekKey,claude:claudeKey,gemini:geminiKey};
     const settings={...defaults,...argsOnly};
@@ -39,6 +39,7 @@ function phone(mockCatalogs=true) {
     function readSlot(k) {
       if (k in db) return db[k];
       if (!mockCatalogs) return;
+      if (k.startsWith('SiriBridge.v1.routes.')) return '{}'; // Legacy saved profile
       const id=k.split('.').at(-1);
       if (k.startsWith('SiriBridge.v1.credential.')) return JSON.stringify(vault[id]);
       if (k.startsWith('SiriBridge.v1.models.')) {
@@ -58,6 +59,7 @@ function phone(mockCatalogs=true) {
       $httpClient:{post:(c,cb)=>{
         assert.equal(c['auto-redirect'],false);
         calls.push(JSON.parse(JSON.stringify(c)));
+        beforeReply?.();
         cb(error,{status:code},raw??JSON.stringify(result));
       }},
       $done:x=>done.push(x)
@@ -139,7 +141,7 @@ test('follow-up turns are separate per session, channel and model, capped and ex
   expire();
   assert.equal(run({session,options}).request.input.length,1);
   assert.equal(run({words:'让千问清除完整版记录'}).calls.length,0);
-  assert(Object.values(db).every(v=>v===''));
+  assert.deepEqual(Object.keys(db).filter(k=>db[k]),['SiriBridge.v1.recordsVersion']);
 });
 test('writing tool returns editable body, with three refinements and a configured model',()=>{
   const {run}=phone();
@@ -325,7 +327,7 @@ test('photo display refuses corrupt cached bytes and the local clear command pur
   assert.match(run({words:'图片状态'}).fields.content,/本地取图失败/);
   const sample=imageLocation(run({words:'测试图片'}));
   run({words:'清除完整版记录'});
-  assert(Object.values(db).every(v=>v===''));
+  assert.deepEqual(Object.keys(db).filter(k=>db[k]),['SiriBridge.v1.recordsVersion']);
   assert.equal(run({script:picture,method:'GET',urlOverride:sample}).reply.response.status,404);
 });
 test('feature inventory and diagnostics are local, typed and do not expose settings or send uploaded data',()=>{
@@ -487,7 +489,7 @@ test('local daily totals, optional estimates, failures, no raw content and date 
   assert.match(usage(),/今天还没有/);
   run({options,result:ds});
   run({words:'让千问清除插件记录'});
-  assert(Object.values(db).every(v=>v===''));
+  assert.deepEqual(Object.keys(db).filter(k=>db[k]),['SiriBridge.v1.recordsVersion']);
 });
 test('truncated answers are never spoken as complete and reported usage is counted',()=>{
   const {run}=phone();
@@ -706,7 +708,9 @@ const settingsHeaders={Origin:origin,'X-SiriBridge':'local','Content-Type':'appl
 function settingsDevice(options={},template=local.argument) {
   const device=phone(false);
   const requests=[];
+  let snapshot;
   function settings(data, pages=[], headers=settingsHeaders, failWrite=false) {
+    if (data) data={snapshot,...data};
     const replies=[];
     const page=!data;
     const url=origin+(page?'/':'/settings');
@@ -729,7 +733,9 @@ function settingsDevice(options={},template=local.argument) {
     const r=replies[0];
     assert.equal(r.headers['Cache-Control'],'no-store');
     assert.doesNotMatch(r.body,/sk-local-only|fake-gemini|fake-claude|fake-deepseek/);
-    return {status:r.status,...(page?{html:r.body}:JSON.parse(r.body))};
+    const result={status:r.status,...(page?{html:r.body}:JSON.parse(r.body))};
+    if (result.snapshot) snapshot=result.snapshot;
+    return result;
   }
   return {...device,settings,requests};
 }
@@ -766,8 +772,8 @@ test('runtime choices are applied on the next query, survive failed refresh, and
   assert.equal(requests[0]['auto-redirect'],false);
   assert.equal(requests[0].headers.Authorization,'Bearer sk-local-only');
   assert.deepEqual([live(result,'openai'),live(result,'openai','imageRoute')],[['gpt-6-abc'],['gpt-image-3']]);
-  assert(settings({action:'choose',values:{chatRoute:'openai/gpt-made-up'}}).error);
-  assert(!settings({action:'choose',values:{chatRoute:'openai/gpt-6-abc',imageRoute:'openai/gpt-image-3'}}).error);
+  assert(settings({action:'choose',finish:true,values:{chatRoute:'openai/gpt-made-up'}}).error);
+  assert(!settings({action:'choose',finish:true,values:{chatRoute:'openai/gpt-6-abc',imageRoute:'openai/gpt-image-3'}}).error);
   const failed=settings({action:'refresh'},[{code:503}]);
   assert.match(failed.error,/完整列表/);
   assert.equal(failed.controls[0].selected,'openai/gpt-6-abc');
@@ -846,7 +852,7 @@ test('one selection per task, same-vendor models stay separate and disabled chat
 });
 test('per-task settings validate as a batch, respect native changes, and clear without removing keys',()=>{
   const {settings,run}=settingsDevice();
-  const choose=values=>settings({action:'choose',values});
+  const choose=values=>settings({action:'choose',finish:true,values});
   settings({action:'saveKey',key:'sk-local-only'});
   settings({action:'saveKey',id:'claude',key:keys.claudeKey});
   settings({action:'refresh',id:'openai'},[{data:[{id:'gpt-6.3-astra'}]}]);
@@ -890,11 +896,11 @@ test('guided control list restricts provider, supported tasks and stored choices
   assert.deepEqual(list.controls.map(c=>c.field),['chatRoute','composeRoute','visionRoute','memoryRoute']);
   assert(list.controls.every(c=>c.options.every(o=>!o.value.includes('/') || o.value.startsWith('deepseek/'))));
   assert.equal(settings({action:'load',id:'openai'}).status,400);
-  assert(settings({action:'choose',values:{imageRoute:art.gemini}}).error);
-  assert(settings({action:'choose',values:{composeRoute:'inherit'}}).error);
+  assert(settings({action:'choose',finish:true,values:{imageRoute:art.gemini}}).error);
+  assert(settings({action:'choose',finish:true,values:{composeRoute:'inherit'}}).error);
   settings({action:'saveKey',id:'deepseek',key:keys.deepseekKey});
   settings({action:'refresh',id:'deepseek'},[{data:[{id:'deepseek-flash'}]}]);
-  assert(!settings({action:'choose',values:{composeRoute:'inherit'}}).error);
+  assert(!settings({action:'choose',finish:true,values:{composeRoute:'inherit'}}).error);
   const ua='WritingTools';
   assert.equal(run({template,options,ua,result:ds}).request.model,'deepseek-flash');
   assert(run({options,ua}).pass);
@@ -961,14 +967,14 @@ test('exactly four built-in providers and one custom slot, with no credential fi
   assert(!saved.config.model);
   assert(!JSON.stringify(saved).includes(customSetup.key));
   assert.equal(requests.length,0);
-  assert(!settings({action:'choose',values:{visionRoute:'custom/@local'}}).controls.find(c=>c.field==='visionRoute').selected.startsWith('custom/'));
+  assert(!settings({action:'choose',finish:true,values:{visionRoute:'custom/@local'}}).controls.find(c=>c.field==='visionRoute').selected.startsWith('custom/'));
   assert.equal(run().calls.length,0);
 });
 test('custom chat and writing use only their own key, with no attachments or special provider fields',()=>{
   const {settings,run}=settingsDevice();
   settings(customSetup);
   listCustom(settings);
-  assert(!settings({action:'choose',values:{...customChat,composeRoute:'inherit'}}).error);
+  assert(!settings({action:'choose',finish:true,values:{...customChat,composeRoute:'inherit'}}).error);
   const result={...ds,model:'org/actual:free'};
   for(const ua of ['Siri','WritingTools']){
     const r=run({ua,result});
@@ -1001,7 +1007,7 @@ test('custom Responses and account model lists support vendor/model names and pr
   assert.equal(requests[0].headers.Authorization,'Bearer '+customSetup.key);
   assert.equal(requests[0]['auto-redirect'],false);
   assert.deepEqual(live(state,'custom'),['org/a','vendor/b:test']);
-  assert(!settings({action:'choose',values:{chatRoute:'custom/org/a',composeRoute:'custom/vendor/b:test'}}).error);
+  assert(!settings({action:'choose',finish:true,values:{chatRoute:'custom/org/a',composeRoute:'custom/vendor/b:test'}}).error);
   assert(settings(refresh,[{code:404}]).error);
   const result={...say('OK'),status:'completed',model:'org/a'};
   const r=run({result});
@@ -1022,11 +1028,12 @@ test('custom account changes cannot redirect saved credentials, retain model lis
   settings({action:'refresh',id:'openai'},[{data:[{id:'gpt-6.3-astra'}]}]);
   const next={...customSetup,base:'https://second.example.org:8443/compatible/v1',revision:first.config.revision};
   for(const key of ['',customSetup.key,'sk-local-only'])assert(settings({...next,key}).error);
-  const options={...customChat,memoryRoute:'last4'};
+  const options={};
+  assert(settings({action:'choose',finish:true,values:{...customChat,memoryRoute:'last4'}}).finished);
   const {session}=run({options,words:'private chat',result:ds});
   const refresh={action:'refresh',id:'custom'};
   settings(refresh,[{data:[{id:'vendor/specific'}]}]);
-  settings({action:'choose',values:{composeRoute:'custom/vendor/specific'}});
+  settings({action:'choose',finish:true,values:{composeRoute:'custom/vendor/specific'}});
   assert.equal(requests[0].url,endpoint+'/models');
   const second=settings({...next,key:'relay-second-fixture'});
   assert(second.hasKey && !second.error);
@@ -1035,6 +1042,8 @@ test('custom account changes cannot redirect saved credentials, retain model lis
   const changed=run({options,session,result:ds});
   assert.equal(changed.calls.length,0);
   listCustom(settings);
+  assert.equal(run({options,session,result:ds}).calls.length,0);
+  assert(settings({action:'choose',finish:true,values:customChat}).finished);
   const verified=run({options,session,result:ds});
   assert.equal(verified.calls[0].url,next.base+'/chat/completions');
   assert.equal(verified.calls[0].headers.Authorization,'Bearer relay-second-fixture');
@@ -1042,6 +1051,8 @@ test('custom account changes cannot redirect saved credentials, retain model lis
   assert(settings({...next,key:'stale-new-key'}).error);
   assert(!settings({action:'remove',id:'custom'}).hasKey);
   assert.equal(run({options}).calls.length,0);
+  assert.equal(run().calls.length,0);
+  assert(settings({action:'choose',finish:true,values:{chatRoute:chat.openai}}).finished);
   assert.equal(run().calls[0].headers.Authorization,'Bearer sk-local-only');
 });
 test('malformed bases, model IDs and formats never trigger a custom request',()=>{
@@ -1070,7 +1081,7 @@ test('custom guided installation starts with local setup, restricts tasks and re
   const edit=settings({...customSetup,model:'vendor/new-id',key:'',revision:saved.config.revision});
   assert(edit.error);
   settings({action:'refresh',id:'custom'},[{data:[{id:'vendor/new-id'}]}]);
-  assert(!settings({action:'choose',values:{chatRoute:'custom/vendor/new-id'}}).error);
+  assert(!settings({action:'choose',finish:true,values:{chatRoute:'custom/vendor/new-id'}}).error);
   const r=run({template,options,ua:'WritingTools',result:ds});
   assert.equal(r.request.model,'vendor/new-id');
   assert.equal(r.calls[0].headers.Authorization,'Bearer '+customSetup.key);
@@ -1080,7 +1091,7 @@ test('custom guided installation starts with local setup, restricts tasks and re
 
 test('only live models can be chosen, and empty lists, changed keys and revoked access fail closed',()=>{
   const {settings,run,db}=settingsDevice();
-  const choose=value=>settings({action:'choose',values:{chatRoute:value}});
+  const choose=value=>settings({action:'choose',finish:true,values:{chatRoute:value}});
   const refresh=page=>settings({action:'refresh',id:'openai'},[page]);
   const list={data:[{id:'gpt-6-abc'},{id:'gpt-image-example'}]};
   const models=state=>state.controls.flatMap(c=>c.options.filter(o=>o.value.includes('/')));
@@ -1138,7 +1149,7 @@ test('legacy routes skip setup and a second account never borrows the first cred
   const model='gpt-6-example', list=()=>[{data:[{id:model}]}];
   settings({action:'saveKey',id:'openai',key:'sk-local-only'});
   settings({action:'refresh',id:'openai'},list());
-  settings({action:'choose',values:{chatRoute:'openai/'+model,memoryRoute:'last2'}});
+  settings({action:'choose',finish:true,values:{chatRoute:'openai/'+model,memoryRoute:'last2'}});
   assert.equal(settings({action:'load'}).seen,true);
   assert(!db['SiriBridge.v1.setup.routes.full']);
   const second=settings({action:'add',id:'openai',label:'工作'}).id;
@@ -1228,11 +1239,155 @@ test('voice switching can use a unique extra account but does not guess between 
     settings({action:'saveKey',id,key});
     settings({action:'refresh',id},[{data:[{id:'deepseek-flash'}]}]);
   }
+  settings({action:'saveKey',id:'openai',key:'sk-local-only'});
+  settings({action:'refresh',id:'openai'},[{data:[{id:'gpt-6.3-astra'}]}]);
+  assert(settings({action:'choose',finish:true,values:{chatRoute:chat.openai}}).finished);
   configure(extra,'sk-secondary');
   const change=()=>run({words:'让千问切换到 DeepSeek'}).fields.content;
   assert.match(change(),/工作/);
   assert.equal(run({result:ds}).calls[0].headers.Authorization,'Bearer sk-secondary');
   configure('deepseek','sk-primary');
   assert.match(change(),/多个可用账户/);
-  assert.equal(run().calls.length,0);
+  assert.equal(run().calls[0].headers.Authorization,'Bearer sk-local-only');
+});
+
+// Regression cases from the Beta 12 release review. Exercise the actual
+// override using only in-memory HTTP callbacks and synthetic credentials.
+function reviewedDevice() {
+  const d=settingsDevice();
+  d.bind=(key='sk-local-only')=>{
+    assert(!d.settings({action:'saveKey',id:'openai',key}).error);
+    return d.settings({action:'refresh',id:'openai'},[{data:[{id:chat.openai.split('/')[1]},{id:art.openai.split('/')[1]}]}]);
+  };
+  d.choose=values=>assert(d.settings({action:'choose',values,finish:true}).finished);
+  d.first=d.bind();
+  return d;
+}
+
+test('initial catalog and reset cannot activate default routes without confirmation',()=>{
+  const d=reviewedDevice();
+  assert(!d.first.seen && !d.first.active);
+  for(const words of ['你好','测试模型','切换到 GPT']) assert.equal(d.run({words}).calls.length,0);
+  assert.match(d.run({words:'测试插件'}).fields.content,/校验码/);
+  assert(d.settings({action:'choose',values:{chatRoute:chat.openai}}).error);
+  assert.equal(d.run().calls.length,0);
+  d.choose({});
+  assert.equal(d.run().calls.length,1);
+  assert(!d.settings({action:'reset'}).active);
+  assert.equal(d.run().calls.length,0);
+});
+
+test('replacing or removing a credential revokes default, inherited and direct model permissions',()=>{
+  for (const remove of [false,true]) {
+    const d=reviewedDevice();
+    d.choose({chatRoute:chat.openai,visionRoute:'inherit',pdfRoute:'inherit',
+      composeRoute:chat.openai,imageRoute:art.openai,webRoute:chat.openai});
+    if (remove) assert(!d.settings({action:'remove',id:'openai'}).error);
+    const result=d.bind('sk-replacement');
+    assert(!result.active);
+    assert(result.controls.find(c=>c.field==='chatRoute').pending);
+    assert.match(d.run().fields.content,/选择模型/);
+    for (const args of [{words:[img]},{words:[file]},{ua:'WritingTools'},{words:'联网搜索 测试'}])
+      assert.equal(d.run(args).calls.length,0);
+    d.choose({chatRoute:chat.openai});
+    assert.equal(d.run().calls[0].headers.Authorization,'Bearer sk-replacement');
+    for (const args of [{words:[img]},{words:[file]},{ua:'WritingTools'}]) assert.equal(d.run(args).calls.length,0);
+  }
+});
+
+test('stale tab cannot silently select or probe a replacement endpoint with the same model ID',()=>{
+  const d=settingsDevice();
+  const first=d.settings(customSetup);
+  const {snapshot}=listCustom(d.settings);
+  assert(!d.settings({...customSetup,revision:first.config.revision,key:'second-fixture',base:'https://second.example.org/v1'}).error);
+  listCustom(d.settings);
+  for(const stale of [undefined,snapshot]) {
+    assert(d.settings({action:'choose',finish:true,values:customChat,snapshot:stale}).error);
+    assert(d.settings({action:'probe',confirm:true,id:'custom',model:'org/model-1:fast',snapshot:stale}).error);
+    assert.equal(d.run().calls.length,0);
+  }
+  assert.equal(d.requests.length,2);
+  assert(d.settings({action:'choose',values:customChat,finish:true}).finished);
+  assert.equal(d.run().calls[0].url,'https://second.example.org/v1/chat/completions');
+});
+
+test('late chat, failure and image callbacks cannot repopulate cleared records',()=>{
+  const d=reviewedDevice();
+  d.choose({chatRoute:chat.openai,memoryRoute:'last1',imageRoute:art.openai});
+  let cleared=0;
+  const beforeReply=()=>{assert(!d.settings({action:'clear'}).error);cleared++};
+  for (const params of [{words:'sample-before-clear'},{code:503},{error:'offline'},{image:true}]) {
+    if (params.image) {
+      d.run({words:'画一只猫'});
+      params.words='确认绘图 '+JSON.parse(d.db['SiriBridge.v1.pending']).code;
+      params.result={data:[{b64_json:png}]};
+    }
+    const response=d.run({...params,beforeReply});
+    assert.match(response.fields.content,/已清除/);
+    for (const slot of ['history','status','activity','usage','picture','data']) assert(!d.db['SiriBridge.v1.'+slot]);
+  }
+  assert.equal(cleared,4);
+});
+
+test('memory off immediately clears history and invalidates late replies even when re-enabled',()=>{
+  const d=reviewedDevice();
+  d.choose({memoryRoute:'last1'});
+  const {session}=d.run({words:'old-fixture-content'});
+  assert(d.db['SiriBridge.v1.history'].includes('old-fixture-content'));
+  const cycle=()=>{
+    d.choose({memoryRoute:'off'});
+    assert(!d.db['SiriBridge.v1.history']);
+    d.choose({memoryRoute:'last1'});
+  };
+  cycle();
+  const r=d.run({session,words:'later-fixture',beforeReply:cycle});
+  assert(!r.calls[0].body.includes('old-fixture-content'));
+  assert(!d.db['SiriBridge.v1.history']);
+  assert(!d.run({session}).calls[0].body.includes('later-fixture'));
+});
+
+test('disabling and restoring drawing cancels a still-valid confirmation',()=>{
+  const d=reviewedDevice();
+  d.choose({imageRoute:art.openai});
+  d.run({words:'画一只狗'});
+  const {code}=JSON.parse(d.db['SiriBridge.v1.pending']);
+  d.choose({imageRoute:'off'});
+  assert(!d.db['SiriBridge.v1.pending']);
+  d.choose({imageRoute:art.openai});
+  assert.equal(d.run({words:'确认绘图 '+code}).calls.length,0);
+});
+
+test('daily totals are stable across display name changes, legacy rows remain separate',()=>{
+  const d=reviewedDevice();
+  d.choose({});
+  d.run();
+  const renamed=d.settings({action:'rename',id:'openai',label:'personal'});
+  assert.equal(renamed.usage[0].name,'OpenAI · personal');
+  d.run();
+  const rows=d.settings({action:'load'}).usage;
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].calls,2);
+  const old=JSON.parse(d.db['SiriBridge.v1.usage']);
+  delete old.rows[0].slot;
+  d.db['SiriBridge.v1.usage']=JSON.stringify(old);
+  d.run();
+  assert.deepEqual(d.settings({action:'load'}).usage.map(r=>r.calls),[2,1]);
+});
+
+test('Beta 12 confirmed defaults migrate without silently approving a different preset or a rotated key',()=>{
+  const d=settingsDevice();
+  const slots=d.db;
+  slots['SiriBridge.v1.credential.openai']=JSON.stringify('sk-local-only');
+  slots['SiriBridge.v1.models.openai']=JSON.stringify({chat:['gpt-6.3-astra'],image:[]});
+  assert.equal(d.run().calls.length,0);
+  slots['SiriBridge.v1.routes.full']='{}';
+  assert.equal(d.run().calls.length,1);
+  const guided=JSON.stringify({...defaults,guided:true,guidedProvider:'openai',profile:'openai-1',composeRoute:'inherit'});
+  assert.equal(d.run({template:guided,ua:'WritingTools'}).calls.length,0);
+  slots['SiriBridge.v1.routes.guided.openai-1']='{}';
+  assert.equal(d.run({template:guided,ua:'WritingTools'}).calls.length,1);
+  d.settings({action:'saveKey',id:'openai',key:'sk-rotated'});
+  d.settings({action:'refresh',id:'openai'},[{data:[{id:'gpt-6.3-astra'}]}]);
+  assert.equal(d.run().calls.length,0);
+  assert.equal(d.run({template:guided,ua:'WritingTools'}).calls.length,0);
 });

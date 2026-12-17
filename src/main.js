@@ -75,7 +75,10 @@ function runFull() {
   if (typeof opts?.chat !== 'boolean') {
     return command ? answer('SiriBridge 未收到参数，请检查插件是否已正确启用。') : $done({});
   }
+  const setupNeeded='请在 https://siribridge.invalid/ 填写'+
+    (kindOf(opts.provider)==='custom'?'自定义接口和':'')+' API Key，选择模型并保存后再使用。未调用模型。';
   const target=direct && switchTarget(question);
+  if (!opts.approved && (target || command==='current' || command==='features' || probe)) return answer(setupNeeded);
   if (target && opts.guided) return answer('简明版固定使用一家服务商。更换请重新打开安装向导，或使用完整版。');
   if (target) return answer(switchChat(opts,target));
   const effective={...opts,provider:opts.guided ? opts.provider : voiceChoice(opts)};
@@ -102,7 +105,7 @@ function runFull() {
     console.log('SiriBridge 本机测试 ' + code);
     const setup=opts.portable ? '用 Safari 打开 https://siribridge.invalid/ 填写 API Key。' :
       '回 Stash 首页向下滚动，点「SiriBridge · 配置 API Key ↗」卡片。也可用 Safari 打开 https://siribridge.invalid/ 。';
-    const details=selected ? (selected.key?'对话服务商为 '+selected.name+'，已填写密钥，尚未验证。':setup) :
+    const details=!opts.approved || opts.chatRoute==='review' ? setup : selected ? (selected.key?'对话服务商为 '+selected.name+'，已填写密钥，尚未验证。':setup) :
       opts.chat?'请检查默认对话模型。':'文字问答已关闭。';
     return answer('SiriBridge 已在本机生效，未调用模型。版本 __BRIDGE_VERSION__。本次校验码 '+code+'。'+details);
   }
@@ -118,6 +121,7 @@ function runFull() {
   if (isWriting && opts.compose !== true) return pass('写作已关闭');
   if ((isCamera || photo) && opts.vision !== true) return pass('识图已关闭');
   if (document && opts.pdf !== true) return pass('文档已关闭');
+  if (!opts.approved) return localIssue(setupNeeded);
   if (direct && drawingQuestion(question)) return answer(
     '未发起绘图。绘图按模型和图片规格单独计费，实际价格请查看服务商账单。');
   const confirmation=direct ? confirmCode(question) : null;
@@ -140,6 +144,7 @@ function runFull() {
   if (direct && !drawing && !search && !opts.chat) return pass('文字问答已关闭');
   const feature = drawing ? 'image' : search ? 'web' : document ? 'pdf' : photo || isCamera ? 'vision' : isWriting ? 'compose' : 'chat';
   const route = selectRoute(feature==='chat' ? effective : opts,feature);
+  if (feature==='chat' && opts.chatRoute==='review') return localIssue(setupNeeded);
   if (!route) return localIssue(opts[feature+'Route']==='inherit' ?
     '默认对话模型不可用，请单独选择'+ROUTES[feature]+'模型。' : '请检查'+ROUTES[feature]+'模型选项。');
   if (document && photo) {
@@ -152,6 +157,7 @@ function runFull() {
   const model = route.model;
   if (drawing && confirmation===null) return answer(queueDrawing(drawing,route));
   const channel = route.slot + (route.revision ? '/'+route.revision : '') + '/' + (isWriting ? 'compose' : isCamera ? 'camera' : 'siri');
+  const records=read('recordsVersion'), memoryVersion=read('memoryVersion');
   const keep = opts.memory === true && !drawing && !probe && !search;
   const prior = keep ? recall(session,channel,model).slice(-2*opts.turns) : [];
   const message = query || question || (document ? '请总结这份文档的主要结论。' : '请识别图中主体，简明说明重要细节。');
@@ -175,6 +181,9 @@ function runFull() {
   }
   function handle(error,res,raw) {
     if (finished) return;
+    if (records!==read('recordsVersion')) return answer('已清除记录，本次回复已丢弃。');
+    if (accountRevision(route.slot)!==route.revision || !accountEnabled(route.slot) || accountKey(route.slot)!==route.key)
+      return answer('账户已变更，已忽略本次回复。');
     if (error) return fail('连接失败或超时，请先核对用量再重试。');
     const code = Number(res?.status ?? res?.statusCode);
     if (!(code >= 200 && code < 300)) return fail('HTTP ' + (code || 0) + '，' + (failureText[code] || '请检查服务状态。'));
@@ -184,8 +193,6 @@ function runFull() {
       if (data?.error || ['failed','cancelled','queued','in_progress'].includes(data?.status)) {
         return fail('接口没有成功完成请求。');
       }
-      if (route.id==='custom' && customAccount(route.slot)?.revision!==route.revision) return fail('自定义配置已变更，已忽略本次回复。');
-      if (!accountEnabled(route.slot) || accountKey(route.slot)!==route.key) return fail('账户已变更，已忽略本次回复。');
       const details = responseDetails(route,data);
       if (route.id==='custom' && typeof details.text==='string' && details.text.includes(route.key))
         return fail('自定义服务返回了密钥，已隐藏回复。请更换密钥。');
@@ -222,7 +229,7 @@ function runFull() {
       }
       const result = isWriting ? splitCompose(value) : {body:value};
       if (!result.body) return fail('未收到正文。');
-      const saved = !keep || remember(session,channel,model,prior,message,result.body,opts.turns);
+      const saved = !keep || read('memoryVersion')!==memoryVersion || remember(session,channel,model,prior,message,result.body,opts.turns);
       record(saved ? '已收到回复' : '已收到回复，记忆写入失败');
       const show=!isWriting && (opts.showSource===true || (direct && effective.provider!==opts.provider));
       return answer(result.body+(show?'\n'+source:''),result.refinements);

@@ -50,7 +50,8 @@ def handle(route):
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
-    page = browser.new_page(viewport={'width':375,'height':812},is_mobile=True,has_touch=True)
+    context = browser.new_context(viewport={'width':375,'height':812},is_mobile=True,has_touch=True)
+    page = context.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.route('**/*', handle)
     page.set_default_timeout(3500)
@@ -223,11 +224,30 @@ with sync_playwright() as pw:
     page.get_by_text('本机记录已清除。').wait_for()
     tab('home')
     assert page.inner_text('#calls')=='0' and '暂无请求' in page.inner_text('#activity')
+    # Keep an unsaved selection in a separate tab. The replacement service
+    # returns the same model ID, so an ID-only check would silently accept it.
+    stale=page.context.new_page()
+    stale.set_default_timeout(3500)
+    stale.on('pageerror', lambda e: errors.append(str(e)))
+    stale.route('**/*', handle)
+    stale.goto('https://siribridge.invalid/')
+    stale.click('#tabs [data-page="models"]')
+    stale.select_option('select[name=composeRoute]','custom/gpt-6-example')
     tab('accounts')
     account('custom')
+    page.click('#replace')
+    page.fill('#base','https://other.example.org/v1')
+    enter_key('sk-replacement-only')
+    stale.click('#choose')
+    stale.get_by_text('账户或功能已变化',exact=False).wait_for()
+    assert stale.is_disabled('#choose')
+    assert stale.input_value('select[name=composeRoute]')=='off'
+    assert stale.input_value('select[name=chatRoute]')==''
+    stale.close()
     page.click('#delete')
     screen('accounts')
     assert 'sk-demo-only' not in json.dumps(db)
+    assert 'sk-replacement-only' not in json.dumps(db)
     assert not errors,errors
-    print('Wizard, four tabs, isolated accounts, connection test, preferences and deletion passed')
+    print('Wizard, four tabs, isolated accounts, stale tab rejection, connection test, preferences and deletion passed')
     browser.close()

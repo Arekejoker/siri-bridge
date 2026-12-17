@@ -28,8 +28,13 @@ function settings() {
     const provider=PROVIDERS[kindOf(slot)];
     return (provider.label || provider.name)+(index[slot]?.label?' · '+index[slot].label:'');
   };
+  function snapshot() {
+    const revisions=Object.fromEntries(available.map(slot=>[slot,accountRevision(slot)]));
+    const saved=read(routeSlot(opts));
+    return {profile:routeSlot(opts),version:saved ? saved.$version ?? 'legacy' : null,revisions};
+  }
   function controls() {
-    const saved=savedRoutes(opts);
+    const saved=savedRoutes(opts) || {};
     const lists=Object.fromEntries(available.map(i=>[i,modelCatalog(i)]));
     const result=[];
     for (const [field,spec] of Object.entries(PICKS)) {
@@ -61,18 +66,22 @@ function settings() {
     const account=kindOf(id)==='custom' && customAccount(id);
     const config=account ? {base:account.base,api:account.api,revision:account.revision} : undefined;
     const fields=controls();
-    const active=fields.some(c=>c.options.some(o=>o.live && o.value===c.selected));
+    const approved=!!read(routeSlot(opts));
+    const active=approved && fields.some(c=>c.options.some(o=>o.live && o.value===c.selected));
     const providers=available.map(slot=>{
       const list=modelCatalog(slot);
       return {id:slot,type:kindOf(slot),name:accountName(slot),label:index[slot]?.label || '',
         hasKey:!!accountKey(slot),enabled:accountEnabled(slot),count:(list?.chat.length||0)+(list?.image.length||0)};
     });
-    const seen=!!read('setup.'+routeSlot(opts)) || (active && !!read(routeSlot(opts)));
-    return respond({id,config,finished,notice,providers,active,seen,guided:!!opts.guided,
+    const seen=!!read('setup.'+routeSlot(opts)) || approved;
+    return respond({id,config,snapshot:snapshot(),finished,notice,providers,approved,active,seen,guided:!!opts.guided,
       hasKey:!!accountKey(id),controls:fields,updated:modelCatalog(id)?.at,error,
       usage:totals().rows,recent:recentActivity(),preferences:read('preferences') || {}});
   }
   if (req.action==='load') return state();
+  if (['choose','probe','reset'].includes(req.action) &&
+      JSON.stringify(req.snapshot)!==JSON.stringify(snapshot()))
+    return state('账户或功能已变化，请核对当前账户和型号后重新选择。');
   if (req.action==='preferences') {
     if (!['system','light','dark'].includes(req.theme)) return state('请选择外观。');
     const prompts={};
@@ -100,6 +109,7 @@ function settings() {
   }
   if (req.action==='toggle') {
     if (typeof req.enabled!=='boolean' || !accountKey(id)) return state('请先添加密钥。');
+    if (!req.enabled && pendingDrawing()?.provider===id && !save('pending',null)) return state('无法取消待确认绘图。');
     index[id]={...index[id],disabled:!req.enabled};
     if (!save('accounts',index)) return state('账户保存失败。');
     return state();
@@ -111,11 +121,12 @@ function settings() {
     const issue=route && routeProblem(route,'chat');
     if (!route || issue) return state(issue || '账户不可用。');
     const request=makeRequest(route,{probe:true,prior:[],media:[]});
-    const start=Date.now();
+    const start=Date.now(), records=read('recordsVersion');
     request.timeout=25;
     return $httpClient.post(request,(err,res,raw)=>{
+      if (read('recordsVersion')!==records) return state('已清除记录，本次测试结果已丢弃。');
       if (accountKey(id)!==route.key || !accountEnabled(id) ||
-          (custom && customAccount(id)?.revision!==route.revision)) return state('账户已变更，请重新测试。');
+          accountRevision(id)!==route.revision) return state('账户已变更，请重新测试。');
       const status=Number(res?.status ?? res?.statusCode);
       const entry={provider:route.name,feature:'测试连接',model:route.model,at:Date.now(),ms:Date.now()-start};
       try {
@@ -135,7 +146,7 @@ function settings() {
   }
   if (req.action==='refresh') {
     const account=custom?customAccount(id):null;
-    const key=custom ? account?.key : read(keySlot);
+    const key=accountKey(id);
     if (!key) return state('请先保存密钥。');
     if (!accountEnabled(id)) return state('请先启用该账户。');
     return refreshModels(id,key,state,account);
@@ -158,7 +169,7 @@ function settings() {
       if (req.model) return state('请刷新列表后在下一步选择型号。');
       if (base.includes(key)) return state('请勿将密钥写入地址。');
       const same=prior && base===prior.base && api===prior.api && key===prior.key;
-      const revision=same?prior.revision:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+      const revision=same?prior.revision:changeStamp();
       const account={base,api,key,revision};
       if (same) return state(save(keySlot,account)?undefined:'配置写入失败。');
       // Store endpoint and key together. A failed write cannot pair a new URL with a previous key.
@@ -167,9 +178,11 @@ function settings() {
       if (slots.some(i=>kindOf(i)==='custom' && accountKey(i)===key)) return state('请勿复用自定义接口的密钥。');
       const problem=routeProblem({id:type,name:p.name,model:DEFAULTS[type],key},'chat',true);
       if (problem || key.length>2048) return state(problem || '密钥过长。');
+      if (key===accountKey(id)) return state();
+      key={key,revision:changeStamp()};
     }
     // A new account must not inherit the previous conversation or pending order.
-    if (![save('voice',null),save('history',null),save('pending',null),save('choice.'+id,null),
+    if (![save('memoryVersion',changeStamp()),save('voice',null),save('history',null),save('pending',null),save('choice.'+id,null),
         save('models.'+id,null)].every(Boolean) || !save(keySlot,key)) return state('本机写入失败，请重新检查。');
     if (remove && index[id]) {
       delete index[id];
@@ -181,38 +194,51 @@ function settings() {
     }
     return state();
   }
-  if (req.action==='reset') return state(save(routeSlot(opts),null)?undefined:'无法恢复默认选项。');
+  function invalidateTransient(memory,image) {
+    if (memory && (!save('memoryVersion',changeStamp()) || !save('history',null))) return false;
+    return !image || save('pending',null);
+  }
+  if (req.action==='reset') {
+    if (!invalidateTransient(true,true) || !save('voice',null) || !save(routeSlot(opts),null))
+      return state('无法恢复默认选项。');
+    return state();
+  }
   if (req.action==='choose') {
-    const choices=savedRoutes(opts);
+    const choices=savedRoutes(opts) || {};
     const allowed=controls();
     if (!req.values || typeof req.values!=='object') return state('请检查所选功能。');
     for (const [field,value] of Object.entries(req.values)) {
       const control=allowed.find(c=>c.field===field);
       if (!control?.options.some(o=>o.value===value)) return state('请选择列表中的模型。');
-      if (value==='inherit') {
-        const chat=req.values.chatRoute ?? allowed.find(c=>c.field==='chatRoute').selected;
-        if (!control.options.some(o=>o.live && o.value===chat)) return state('默认对话模型不支持此功能，请单独选模型。');
-      }
       if (value===opts[field]) delete choices[field];
-      else choices[field]={base:opts[field],value,revision:kindOf(value.split('/')[0])==='custom'?customAccount(value.split('/')[0])?.revision:undefined};
+      else choices[field]={base:opts[field],value};
     }
     // Re-check the complete selection against the current catalog, including
     // unchanged rows. Another tab may have replaced a key or refreshed the list.
-    if (req.finish===true) {
-      const value=c=>req.values[c.field] ?? (c.pending?'':c.selected);
-      const chat=value(allowed.find(c=>c.field==='chatRoute'));
-      let active=false;
-      for (const c of allowed) {
-        const selected=value(c);
-        if (!selected) return state('请为待选择的功能选择型号或关闭。');
-        if (selected==='inherit' && !c.options.some(o=>o.live && o.value===chat))
-          return state('默认对话模型不支持此功能，请单独选模型。');
-        if (c.options.some(o=>o.live && o.value===selected)) active=true;
+    const value=c=>req.values[c.field] ?? (c.pending?'':c.selected);
+    const chat=value(allowed.find(c=>c.field==='chatRoute'));
+    let active=false;
+    for (const c of allowed) {
+      const selected=value(c);
+      if (!selected) return state('请为待选择的功能选择型号或关闭。');
+      if (selected==='inherit' && !c.options.some(o=>o.live && o.value===chat))
+        return state('默认对话模型不支持此功能，请单独选模型。');
+      if (c.options.some(o=>o.live && o.value===selected)) {
+        active=true;
+        const slot=selected.split('/')[0];
+        // Pin even unchanged defaults to the credential the user reviewed.
+        choices[c.field]={base:opts[c.field],value:selected,revision:req.snapshot.revisions[slot]};
       }
-      if (!active) return state('请至少选择一个可用型号。');
     }
+    if (req.finish===true && !active) return state('请至少选择一个可用型号。');
+    if (active && req.finish!==true) return state('请确认并保存功能设置。');
+    const memory=choices.memoryRoute?.value ?? opts.memoryRoute;
+    const image=choices.imageRoute?.value ?? opts.imageRoute;
+    if (!invalidateTransient(memory!==resolved.memoryRoute,image!==resolved.imageRoute))
+      return state('无法清除旧记录，请重试。');
+    if (JSON.stringify(snapshot())!==JSON.stringify(req.snapshot)) return state('配置已变化，请重新选择。');
+    choices.$version=changeStamp();
     if (!save(routeSlot(opts),choices)) return state('设置保存失败。');
-    if (req.finish===true && !save('setup.'+routeSlot(opts),true)) return state('模型已保存，但向导状态保存失败。');
     return state(undefined,req.finish===true);
   }
   return respond({},400);

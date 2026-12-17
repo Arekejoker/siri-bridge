@@ -1,6 +1,10 @@
 // Stash retains strings on disk. Only settings.js writes provider keys. Never save incoming credentials or attachments.
 const TTL = 600000;
 const SLOT = 'SiriBridge.v1.';
+// Non-secret change stamps, never derived from credentials or prompts.
+function changeStamp() {
+  return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+}
 function save(slot, data) {
   try { return $persistentStore.write(data === null ? '' : JSON.stringify(data), SLOT + slot) === true; }
   catch { return false; }
@@ -80,6 +84,8 @@ function recordActivity(entry) {
   save('activity',[{provider,feature,model,result,at,ms,tokens},...recentActivity()].slice(0,8));
 }
 function clearRecords() {
+  // Invalidate callbacks before erasing their destinations.
+  if (!save('recordsVersion',changeStamp())) return false;
   return ['voice','pending','history','status','activity','usage','picture','data','sample']
     .map(k=>save(k,null)).every(Boolean);
 }

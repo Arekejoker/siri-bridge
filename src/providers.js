@@ -46,13 +46,21 @@ function customAccount(slot='custom') {
     ['chat','responses'].includes(account.api) ? account : null;
 }
 function accountKey(slot) {
-  return kindOf(slot)==='custom' ? customAccount(slot)?.key : read('credential.'+slot);
+  if (kindOf(slot)==='custom') return customAccount(slot)?.key;
+  const entry=read('credential.'+slot);
+  return typeof entry==='string' ? entry : entry?.key;
+}
+function accountRevision(slot) {
+  const entry=read('credential.'+slot);
+  // Beta 12 stored built-in keys as strings. Only unmodified legacy entries
+  // may use an old unversioned binding.
+  return typeof entry==='string' ? 'legacy' : entry?.revision ?? null;
 }
 function modelCatalog(slot) {
   if (!accountEnabled(slot) || !accountKey(slot)) return null;
   const list=read('models.'+slot);
   if (!Array.isArray(list?.chat) || !Array.isArray(list.image) ||
-      (kindOf(slot)==='custom' && list.revision!==customAccount(slot)?.revision)) return null;
+      (list.revision ?? 'legacy')!==accountRevision(slot)) return null;
   return list;
 }
 function listed(id,model,feature) {
@@ -64,17 +72,36 @@ function routeSlot(opts) {
   return 'routes.'+(opts.guided?'guided.'+opts.profile:'full');
 }
 function savedRoutes(opts) {
-  const slot=routeSlot(opts), saved=read(slot) || {};
+  const slot=routeSlot(opts), saved=read(slot);
+  if (!saved || typeof saved!=='object' || Array.isArray(saved)) return null;
   let changed=false;
   for (const field of Object.keys(saved)) {
+    if (field==='$version') continue;
     if (saved[field]?.base!==opts[field]) {
       delete saved[field];
       changed=true;
-    } else if (/^custom(?:~[a-z0-9]+)?\//.test(saved[field]?.value) &&
-        saved[field].revision!==customAccount(saved[field].value.split('/')[0])?.revision) {
-      // Do not send the previous account's requests to a new endpoint.
-      saved[field].value='off';
+    }
+  }
+  // Include preset values even when the previous UI omitted unchanged rows.
+  // Revocation is evaluated separately for EVERY profile, including dormant ones.
+  let lostChat=false;
+  for (const task of TASKS) {
+    const field=task+'Route', entry=saved[field];
+    const value=entry?.value ?? opts[field];
+    if (typeof value!=='string' || !value.includes('/')) continue;
+    const account=value.split('/')[0];
+    const current=accountRevision(account);
+    if (!entry && !current) continue;
+    if ((entry?.revision ?? 'legacy')!==current) {
+      saved[field]={base:opts[field],value:task==='chat'?'review':'off'};
+      if (task==='chat') lostChat=true;
       changed=true;
+    }
+  }
+  if (lostChat) {
+    for (const field of ['composeRoute','pdfRoute','visionRoute']) {
+      if ((saved[field]?.value ?? opts[field])==='inherit')
+        saved[field]={base:opts[field],value:'off'};
     }
   }
   if (changed) save(slot,saved);
@@ -83,10 +110,10 @@ function savedRoutes(opts) {
 function resolveRoutes(base) {
   if (!base || typeof base.chatRoute!=='string') return null;
   const saved=savedRoutes(base);
-  const opts={...base};
+  const opts={...base,approved:!!saved};
   for (const task of TASKS) {
     const field=task+'Route';
-    opts[field]=saved[field]?.value ?? base[field];
+    opts[field]=saved?.[field]?.value ?? base[field];
     opts[task]=!!opts[field] && opts[field]!=='off';
   }
   opts.turns=({last1:1,last2:2,last4:4})[opts.memoryRoute];
@@ -109,7 +136,7 @@ function selectRoute(opts,feature) {
   if (opts.guided && id!==opts.guidedProvider) return null;
   const label=accountIndex()[slot]?.label;
   const name=PROVIDERS[id].name+(label?' · '+label:'');
-  const common={id,slot,name,enabled,key:enabled ? accountKey(slot) || '' : ''};
+  const common={id,slot,name,enabled,revision:accountRevision(slot),key:enabled ? accountKey(slot) || '' : ''};
   if (id==='custom') {
     const account=customAccount(slot);
     return {...common,model:parts[0]==='@local'?'':parts.join('/'),
