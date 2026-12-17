@@ -6,17 +6,32 @@
 
 给国行 iPhone 的千问扩展加一个模型选择器。可以用 DeepSeek 做日常问答、Claude 写稿、Gemini 看图，也可以只填一个 OpenAI Key。
 
-[下载 Stash 完整版](dist/SiriBridge.stoverride) · [真机验收清单](docs/DEVICE_CHECK.md) · [数据与隐私](SECURITY.md) · [MIT 许可证](LICENSE)
+[下载 Stash 完整版](https://raw.githubusercontent.com/Arekejoker/siri-bridge-stash/main/dist/SiriBridge.stoverride) · [Agent Skill](skills/siribridge-setup/SKILL.md) · [真机验收清单](docs/DEVICE_CHECK.md) · [数据与隐私](SECURITY.md) · [MIT 许可证](LICENSE)
 
 **0.1.0-beta.12** 面向已经能在 Siri 里使用千问的个人设备。项目独立开发，未获 Apple 或模型服务商背书。插件在本机处理匹配的千问扩展请求，系统界面仍会显示「千问」。它不会修改 iOS，也不接管闹钟、电话等 Siri 系统功能。
 
 当前版本已做离线模拟测试。各家 API 的实际可用性、不同 iOS 版本上的识图、写作和图片显示仍需真机验证。系统更新可能改变扩展行为。
 
+## 从 GitHub 安装到 Stash
+
+已有 Stash 5.0+ 的用户可以直接导入完整版。先停用其他 Siri 覆写，确认对 Siri 说「让千问讲个故事」能得到千问回答。请先阅读[数据与隐私](SECURITY.md)，API Key 会以明文保存在客户端的脚本存储中。
+
+1. 在 Stash 打开「覆写 → ＋ → 从 URL 下载」，复制下方地址。这个地址跟随 main 分支更新，导入或更新前请核对内容。
+
+   ```text
+   https://raw.githubusercontent.com/Arekejoker/siri-bridge-stash/main/dist/SiriBridge.stoverride
+   ```
+
+2. 启用 SiriBridge，确认 Stash 已连接，覆写、脚本和 MitM 已开启。仅使用自己在本机生成并信任的证书。
+3. 对 Siri 说「让千问测试插件」。看到版本和四位校验码后，再按下方「本机设置」添加账户、选择模型。这个测试不会调用第三方模型。
+
+下文提到的安装向导是可选的配套网站，源码在 [wizard](wizard/)。本仓库没有提供公共托管的安装页。使用 Stash 完整版可以跳过向导和简明版步骤。
+
 ## 让 AI 每次带你做一步
 
-**不用安装 Skill**　打开安装向导，选择客户端，找到「让 AI 带我一步步装」，点「复制给 AI」。粘贴到你常用的 AI 对话框，补一句当前进度，例如「我用小火箭，已经看到校验码了，在哪里填 Key？」。也可展开预览手动复制。向导不会读取剪贴板或自动发送任何消息。
+**不用安装 Skill**　可以直接复制 [SKILL.md](skills/siribridge-setup/SKILL.md) 中「逐步引导」及之后的内容给 AI。若有安装向导，选择客户端，找到「让 AI 带我一步步装」，点「复制给 AI」。粘贴到你常用的 AI 对话框，补一句当前进度，例如「我用小火箭，已经看到校验码了，在哪里填 Key？」。也可展开预览手动复制。向导不会读取剪贴板或自动发送任何消息。
 
-**使用 Agent Skill**　从同一处展开「安装 Agent Skill」，下载并解压 `siribridge-setup.zip`，把整个 `siribridge-setup` 文件夹放入 Agent 的技能目录。也可直接从仓库加载 [skills/siribridge-setup](skills/siribridge-setup/SKILL.md)。新对话里可以这样问。
+**使用 Agent Skill**　从 GitHub 下载项目源码后，可将 [skills/siribridge-setup](skills/siribridge-setup/) 整个目录复制到 Agent 的技能目录。使用安装向导的用户可展开「安装 Agent Skill」，下载并解压 `siribridge-setup.zip`，把整个 `siribridge-setup` 文件夹放入 Agent 的技能目录。新对话里可以这样问。
 
 > 用 siribridge-setup 带我把 Siri 接到 DeepSeek。我用 Stash，已经导入了，脚本列表显示 0。一次带我做一步，先不做付费测试。
 
